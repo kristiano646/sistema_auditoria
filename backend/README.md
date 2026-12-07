@@ -81,7 +81,7 @@ solo lectura.
 Desde `frontend/`, configura la URL de la API al iniciar o compilar:
 
 ```bash
-flutter run -d chrome --dart-define=API_BASE_URL=http://localhost:3000/api/v1
+flutter run -d chrome --web-port=8080 --dart-define=API_BASE_URL=http://localhost:3000/api/v1
 ```
 
 El token se mantiene en memoria del cliente y se limpia al cerrar sesion o

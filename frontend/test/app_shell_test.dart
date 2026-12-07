@@ -7,6 +7,7 @@ import 'package:flutter_application_1/app/theme/app_theme.dart';
 import 'package:flutter_application_1/core/constants/app_destinations.dart';
 import 'package:flutter_application_1/core/services/api_client.dart';
 import 'package:flutter_application_1/core/services/auth_service.dart';
+import 'package:flutter_application_1/core/widgets/brand_header.dart';
 
 void main() {
   testWidgets('el login conserva el logo y cabe en una pantalla móvil', (
@@ -76,6 +77,24 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    final sidebar = tester.widget<Container>(
+      find.byKey(const ValueKey('side-navigation')),
+    );
+    expect(
+      sidebar.decoration,
+      isA<BoxDecoration>().having(
+        (decoration) => decoration.gradient?.colors,
+        'gradient colors',
+        [BrandColors.dark, BrandColors.mid],
+      ),
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Image && widget.semanticLabel == 'KrisSoft Auditorías',
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
     expect(find.text('ESPACIO DE TRABAJO'), findsOneWidget);
   });

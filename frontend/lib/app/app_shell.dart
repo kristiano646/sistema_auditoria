@@ -6,6 +6,7 @@ import '../core/constants/app_destinations.dart';
 import '../core/services/auth_service.dart';
 import '../core/services/company_service.dart';
 import '../core/utils/responsive_breakpoints.dart';
+import '../core/widgets/brand_header.dart';
 import '../core/widgets/module_placeholder_view.dart';
 import '../features/audits/audits_page.dart';
 import '../features/companies/companies_page.dart';
@@ -234,24 +235,23 @@ class _SideNavigation extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Container(
+      key: const ValueKey('side-navigation'),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surface,
+        gradient: BrandColors.gradient,
         border: Border(
-          right: BorderSide(color: theme.colorScheme.outlineVariant),
+          right: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
         ),
       ),
       child: Column(
         children: [
           Padding(
             padding: EdgeInsets.fromLTRB(compact ? 14 : 18, 18, 14, 16),
-            child: compact
-                ? const _BrandMark()
-                : Image.asset(
-                    'assets/img/krissoft.png',
-                    height: 94,
-                    fit: BoxFit.contain,
-                    semanticLabel: 'KrisSoft Auditorías',
-                  ),
+            child: Image.asset(
+              BrandHeader.logoAsset,
+              height: compact ? 54 : 94,
+              fit: BoxFit.contain,
+              semanticLabel: 'KrisSoft Auditorías',
+            ),
           ),
           if (!compact)
             Padding(
@@ -262,7 +262,7 @@ class _SideNavigation extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer,
+                  color: Colors.white.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
@@ -270,7 +270,7 @@ class _SideNavigation extends StatelessWidget {
                     Icon(
                       Icons.apartment_outlined,
                       size: 18,
-                      color: theme.colorScheme.primary,
+                      color: Colors.white,
                     ),
                     const SizedBox(width: 9),
                     Expanded(
@@ -279,7 +279,7 @@ class _SideNavigation extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onPrimaryContainer,
+                          color: Colors.white,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -296,7 +296,7 @@ class _SideNavigation extends StatelessWidget {
                 child: Text(
                   'ESPACIO DE TRABAJO',
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: Colors.white.withValues(alpha: 0.72),
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.8,
                   ),
@@ -328,7 +328,7 @@ class _SideNavigation extends StatelessWidget {
                   Icon(
                     Icons.account_circle_outlined,
                     size: 19,
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: Colors.white.withValues(alpha: 0.78),
                   ),
                   const SizedBox(width: 9),
                   Expanded(
@@ -337,7 +337,7 @@ class _SideNavigation extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.labelMedium?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: Colors.white.withValues(alpha: 0.78),
                       ),
                     ),
                   ),
@@ -347,7 +347,7 @@ class _SideNavigation extends StatelessWidget {
                   child: IconButton(
                     onPressed: () => unawaited(onLogout()),
                     icon: const Icon(Icons.logout_rounded),
-                    color: theme.colorScheme.onSurfaceVariant,
+                    color: Colors.white,
                   ),
                 ),
               ],
@@ -376,11 +376,11 @@ class _NavigationItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = selected
-        ? theme.colorScheme.primary
-        : theme.colorScheme.onSurfaceVariant;
+        ? Colors.white
+        : Colors.white.withValues(alpha: 0.76);
     final item = Material(
       color: selected
-          ? theme.colorScheme.primary.withValues(alpha: 0.08)
+          ? Colors.white.withValues(alpha: 0.16)
           : Colors.transparent,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
@@ -414,7 +414,7 @@ class _NavigationItem extends StatelessWidget {
                     height: 5,
                     margin: const EdgeInsets.only(right: 14),
                     decoration: BoxDecoration(
-                      color: theme.colorScheme.primary,
+                      color: const Color(0xFF5BD6A8),
                       shape: BoxShape.circle,
                     ),
                   ),
@@ -429,29 +429,6 @@ class _NavigationItem extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: compact ? Tooltip(message: destination.label, child: item) : item,
-    );
-  }
-}
-
-class _BrandMark extends StatelessWidget {
-  const _BrandMark();
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
-    return Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        color: colorScheme.primary,
-        borderRadius: BorderRadius.circular(13),
-      ),
-      child: Icon(
-        Icons.fact_check_outlined,
-        color: colorScheme.onPrimary,
-        size: 23,
-      ),
     );
   }
 }
