@@ -14,6 +14,36 @@ const envSchema = z.object({
       (value) => value === "" || value.startsWith("postgresql://") || value.startsWith("postgres://"),
       "DATABASE_URL debe ser una URL PostgreSQL",
     ),
+  ISO_PDF_STORAGE: z.enum(["local", "s3"]).default("local"),
+  ISO_PDF_LOCAL_DIRECTORY: z.string().min(1).default(".data/iso-pdfs"),
+  S3_ENDPOINT: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().url().optional(),
+  ),
+  S3_REGION: z.string().min(1).default("us-east-1"),
+  S3_BUCKET: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  S3_ACCESS_KEY_ID: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  S3_SECRET_ACCESS_KEY: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.string().min(1).optional(),
+  ),
+  S3_FORCE_PATH_STYLE: z.preprocess(
+    (value) =>
+      value === undefined || value === ""
+        ? false
+        : value === "true"
+          ? true
+          : value === "false"
+            ? false
+            : value,
+    z.boolean().default(false),
+  ),
   AUTH_JWT_SECRET: z.preprocess(
     (value) => (value === "" ? undefined : value),
     z.string().min(32).optional(),
@@ -39,6 +69,26 @@ const envSchema = z.object({
     (value) => (value === "" ? undefined : value),
     z.string().min(12).max(128).optional(),
   ),
+}).superRefine((value, context) => {
+  if (value.ISO_PDF_STORAGE === "s3") {
+    for (const key of ["S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const) {
+      if (!value[key]) {
+        context.addIssue({
+          code: "custom",
+          path: [key],
+          message: `${key} es requerido cuando ISO_PDF_STORAGE=s3`,
+        });
+      }
+    }
+  }
+
+  if (value.NODE_ENV === "production" && value.ISO_PDF_STORAGE !== "s3") {
+    context.addIssue({
+      code: "custom",
+      path: ["ISO_PDF_STORAGE"],
+      message: "En produccion ISO_PDF_STORAGE debe ser s3",
+    });
+  }
 });
 
 const parsedEnv = envSchema.safeParse(process.env);

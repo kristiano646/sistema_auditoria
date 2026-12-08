@@ -4,4 +4,5 @@ dist/
 .env.*
 !.env.example
 src/generated/
+.data/
 coverage/

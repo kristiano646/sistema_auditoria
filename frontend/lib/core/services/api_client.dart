@@ -45,6 +45,26 @@ class ApiClient {
     }
 
     final response = await http.Response.fromStream(await _client.send(request));
+    return _decodeResponse(response);
+  }
+
+  Future<Map<String, dynamic>> uploadBytes(
+    String path, {
+    required String fieldName,
+    required String fileName,
+    required List<int> bytes,
+    Map<String, String> headers = const {},
+  }) async {
+    final request = http.MultipartRequest('POST', _endpoint(path))
+      ..headers.addAll({'Accept': 'application/json', ...headers})
+      ..files.add(
+        http.MultipartFile.fromBytes(fieldName, bytes, filename: fileName),
+      );
+    final response = await http.Response.fromStream(await _client.send(request));
+    return _decodeResponse(response);
+  }
+
+  Map<String, dynamic> _decodeResponse(http.Response response) {
     if (response.bodyBytes.isEmpty) {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw ApiException(response.statusCode, 'No se pudo completar la solicitud');

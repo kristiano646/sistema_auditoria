@@ -13,6 +13,25 @@ enum TenantRole {
   VIEWER
 }
 
+enum AuditStatus {
+  DRAFT
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum AuditItemStatus {
+  PENDING
+  COMPLIANT
+  NON_COMPLIANT
+  NOT_APPLICABLE
+}
+
+enum ProcessStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
 model Tenant {
   id          String             @id @default(uuid()) @db.Uuid
   name        String             @db.VarChar(160)
@@ -22,6 +41,9 @@ model Tenant {
   updatedAt   DateTime           @updatedAt
   memberships TenantMembership[]
   companies   Company[]
+  isoStandards IsoStandard[]
+  audits      Audit[]
+  processes   Process[]
 }
 
 model User {
@@ -75,8 +97,121 @@ model Company {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  audits       Audit[]
+  processes    Process[]
 
   @@unique([tenantId, taxId])
   @@index([tenantId, name])
   @@index([tenantId, archivedAt])
+}
+
+model IsoStandard {
+  id          String    @id @default(uuid()) @db.Uuid
+  tenantId    String    @db.Uuid
+  code        String    @db.VarChar(40)
+  name        String    @db.VarChar(160)
+  version     String    @db.VarChar(40)
+  description String?   @db.VarChar(1000)
+  pdfObjectKey String?  @db.VarChar(500)
+  pdfFileName  String?  @db.VarChar(255)
+  pdfUploadedAt DateTime?
+  isActive    Boolean   @default(true)
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  clauses     IsoClause[]
+  audits      Audit[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, name])
+  @@index([tenantId, archivedAt])
+}
+
+model IsoClause {
+  id         String   @id @default(uuid()) @db.Uuid
+  standardId String   @db.Uuid
+  code       String   @db.VarChar(80)
+  title      String   @db.VarChar(400)
+  page       Int
+  content    String   @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  standard   IsoStandard @relation(fields: [standardId], references: [id], onDelete: Cascade)
+  selectedInAuditItems AuditItem[] @relation("SelectedClause")
+  suggestedInAuditItems AuditItem[] @relation("SuggestedClause")
+
+  @@unique([standardId, code])
+  @@index([standardId, page])
+}
+
+model Audit {
+  id           String      @id @default(uuid()) @db.Uuid
+  tenantId     String      @db.Uuid
+  companyId    String      @db.Uuid
+  standardId   String      @db.Uuid
+  name         String      @db.VarChar(160)
+  scheduledAt  DateTime?
+  status       AuditStatus @default(DRAFT)
+  archivedAt   DateTime?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  standard     IsoStandard @relation(fields: [standardId], references: [id], onDelete: Restrict)
+  items        AuditItem[]
+
+  @@index([tenantId, scheduledAt])
+  @@index([tenantId, status])
+}
+
+model AuditItem {
+  id                String          @id @default(uuid()) @db.Uuid
+  auditId           String          @db.Uuid
+  prompt            String          @db.VarChar(1000)
+  selectedClauseId  String?         @db.Uuid
+  suggestedClauseId String?         @db.Uuid
+  matchScore        Float?
+  status            AuditItemStatus @default(PENDING)
+  notes             String?         @db.VarChar(2000)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  audit             Audit           @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  selectedClause    IsoClause?      @relation("SelectedClause", fields: [selectedClauseId], references: [id], onDelete: SetNull)
+  suggestedClause   IsoClause?      @relation("SuggestedClause", fields: [suggestedClauseId], references: [id], onDelete: SetNull)
+
+  @@index([auditId, createdAt])
+}
+
+model Process {
+  id             String        @id @default(uuid()) @db.Uuid
+  tenantId       String        @db.Uuid
+  companyId      String        @db.Uuid
+  code           String        @db.VarChar(60)
+  name           String        @db.VarChar(160)
+  classification String        @db.VarChar(100)
+  objective      String?       @db.Text
+  responsible    String?       @db.VarChar(160)
+  scope          String?       @db.Text
+  inputs         String?       @db.Text
+  outputs        String?       @db.Text
+  activities     String?       @db.Text
+  suppliers      String?       @db.Text
+  customers      String?       @db.Text
+  resources      String?       @db.Text
+  indicators     String?       @db.Text
+  risks          String?       @db.Text
+  controls       String?       @db.Text
+  observations   String?       @db.Text
+  sortOrder      Int           @default(0)
+  status         ProcessStatus @default(DRAFT)
+  archivedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  company        Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, companyId, code])
+  @@index([tenantId, companyId, status, sortOrder])
+  @@index([tenantId, companyId, archivedAt])
 }

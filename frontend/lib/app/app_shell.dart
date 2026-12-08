@@ -1,13 +1,14 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../core/constants/app_destinations.dart';
+import '../core/services/audit_service.dart';
 import '../core/services/auth_service.dart';
 import '../core/services/company_service.dart';
+import '../core/services/process_service.dart';
+import '../core/services/standards_service.dart';
 import '../core/utils/responsive_breakpoints.dart';
-import '../core/widgets/brand_header.dart';
 import '../core/widgets/module_placeholder_view.dart';
+import '../core/widgets/side_navigation.dart';
 import '../features/audits/audits_page.dart';
 import '../features/companies/companies_page.dart';
 import '../features/dashboard/dashboard_page.dart';
@@ -35,6 +36,11 @@ class _AppShellState extends State<AppShell> {
   late final CompanyService _companyService = CompanyService(
     widget.authService,
   );
+  late final StandardsService _standardsService = StandardsService(
+    widget.authService,
+  );
+  late final AuditService _auditService = AuditService(widget.authService);
+  late final ProcessService _processService = ProcessService(widget.authService);
   late AppDestination _currentDestination;
 
   @override
@@ -63,9 +69,18 @@ class _AppShellState extends State<AppShell> {
       AppDestinations.companies => CompaniesPage(
         companyService: _companyService,
       ),
-      AppDestinations.audits => const AuditsPage(),
-      AppDestinations.standards => const StandardsPage(),
-      AppDestinations.processes => const ProcessesPage(),
+      AppDestinations.audits => AuditsPage(
+        auditService: _auditService,
+        companyService: _companyService,
+        standardsService: _standardsService,
+      ),
+      AppDestinations.standards => StandardsPage(
+        standardsService: _standardsService,
+      ),
+      AppDestinations.processes => ProcessesPage(
+        companyService: _companyService,
+        processService: _processService,
+      ),
       AppDestinations.documents => const DocumentsPage(),
       AppDestinations.settings => const SettingsPage(),
       _ => ModulePlaceholderView(destination: _currentDestination),
@@ -87,7 +102,7 @@ class _AppShellState extends State<AppShell> {
               ? Drawer(
                   width: 288,
                   child: SafeArea(
-                    child: _SideNavigation(
+                    child: SideNavigation(
                       compact: false,
                       currentDestination: _currentDestination,
                       onSelected: _selectDestination,
@@ -103,7 +118,7 @@ class _AppShellState extends State<AppShell> {
                 if (!isMobile)
                   SizedBox(
                     width: isCompact ? 88 : 264,
-                    child: _SideNavigation(
+                    child: SideNavigation(
                       compact: isCompact,
                       currentDestination: _currentDestination,
                       onSelected: _selectDestination,
@@ -211,224 +226,6 @@ class _PageHeader extends StatelessWidget {
           ],
         ],
       ),
-    );
-  }
-}
-
-class _SideNavigation extends StatelessWidget {
-  const _SideNavigation({
-    required this.compact,
-    required this.currentDestination,
-    required this.onSelected,
-    required this.onLogout,
-    required this.authService,
-  });
-
-  final bool compact;
-  final AppDestination currentDestination;
-  final ValueChanged<AppDestination> onSelected;
-  final Future<void> Function() onLogout;
-  final AuthService authService;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return Container(
-      key: const ValueKey('side-navigation'),
-      decoration: BoxDecoration(
-        gradient: BrandColors.gradient,
-        border: Border(
-          right: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
-        ),
-      ),
-      child: Column(
-        children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(compact ? 14 : 18, 18, 14, 16),
-            child: Image.asset(
-              BrandHeader.logoAsset,
-              height: compact ? 54 : 94,
-              fit: BoxFit.contain,
-              semanticLabel: 'KrisSoft Auditorías',
-            ),
-          ),
-          if (!compact)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.apartment_outlined,
-                      size: 18,
-                      color: Colors.white,
-                    ),
-                    const SizedBox(width: 9),
-                    Expanded(
-                      child: Text(
-                        authService.session?.tenant.name ?? '',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          if (!compact)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'ESPACIO DE TRABAJO',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-            ),
-          Expanded(
-            child: ListView(
-              padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
-              children: [
-                for (final destination in AppDestinations.all)
-                  _NavigationItem(
-                    compact: compact,
-                    destination: destination,
-                    selected: destination.route == currentDestination.route,
-                    onTap: () => onSelected(destination),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.fromLTRB(compact ? 10 : 16, 12, 12, 18),
-            child: Row(
-              mainAxisAlignment: compact
-                  ? MainAxisAlignment.center
-                  : MainAxisAlignment.start,
-              children: [
-                if (!compact) ...[
-                  Icon(
-                    Icons.account_circle_outlined,
-                    size: 19,
-                    color: Colors.white.withValues(alpha: 0.78),
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      authService.session?.login.userName ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.78),
-                      ),
-                    ),
-                  ),
-                ],
-                Tooltip(
-                  message: 'Cerrar sesión',
-                  child: IconButton(
-                    onPressed: () => unawaited(onLogout()),
-                    icon: const Icon(Icons.logout_rounded),
-                    color: Colors.white,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NavigationItem extends StatelessWidget {
-  const _NavigationItem({
-    required this.compact,
-    required this.destination,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final bool compact;
-  final AppDestination destination;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = selected
-        ? Colors.white
-        : Colors.white.withValues(alpha: 0.76);
-    final item = Material(
-      color: selected
-          ? Colors.white.withValues(alpha: 0.16)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(10),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: SizedBox(
-          height: 48,
-          child: Row(
-            mainAxisAlignment: compact
-                ? MainAxisAlignment.center
-                : MainAxisAlignment.start,
-            children: [
-              const SizedBox(width: 14),
-              Icon(destination.icon, size: 21, color: color),
-              if (!compact) ...[
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Text(
-                    destination.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: color,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                    ),
-                  ),
-                ),
-                if (selected)
-                  Container(
-                    width: 5,
-                    height: 5,
-                    margin: const EdgeInsets.only(right: 14),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF5BD6A8),
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-              ] else
-                const SizedBox(width: 14),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: compact ? Tooltip(message: destination.label, child: item) : item,
     );
   }
 }

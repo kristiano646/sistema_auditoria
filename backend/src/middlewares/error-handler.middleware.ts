@@ -1,6 +1,22 @@
 import type { ErrorRequestHandler } from "express";
+import { env } from "../config/env.js";
 import { HttpError } from "../shared/http-error.js";
 import { logger } from "../shared/logger.js";
+
+function getInternalErrorDetails(error: unknown): Record<string, string> {
+  if (typeof error !== "object" || error === null) {
+    return { internalErrorType: typeof error };
+  }
+
+  const details: Record<string, string> = {};
+  if ("name" in error && typeof error.name === "string") {
+    details.internalErrorName = error.name;
+  }
+  if ("code" in error && typeof error.code === "string") {
+    details.internalErrorCode = error.code;
+  }
+  return details;
+}
 
 export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _next) => {
   const rawStatus =
@@ -26,6 +42,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _nex
         : isClientError
           ? "INVALID_REQUEST"
           : "UNEXPECTED_ERROR",
+    ...(isClientError ? {} : getInternalErrorDetails(error)),
   });
 
   res.status(status).json({
@@ -41,6 +58,9 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, _nex
           ? "La solicitud no es valida"
           : "Ocurrio un error interno",
       requestId: res.locals.requestId,
+      ...(env.NODE_ENV === "development" && !isClientError
+        ? { internal: getInternalErrorDetails(error) }
+        : {}),
     },
   });
 };

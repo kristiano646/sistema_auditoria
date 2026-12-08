@@ -74,11 +74,13 @@ export const requireTenantMembership: RequestHandler = async (req, res, next) =>
   next();
 };
 
-export const requireCompanyWriteAccess: RequestHandler = (_req, res, next) => {
+export const requireTenantWriteAccess: RequestHandler = (_req, res, next) => {
   const tenantContext = res.locals.tenantContext;
   if (!tenantContext || tenantContext.role === "VIEWER") {
-    throw new HttpError(403, "FORBIDDEN", "No tienes permisos para modificar empresas");
+    throw new HttpError(403, "FORBIDDEN", "No tienes permisos para modificar este espacio de trabajo");
   }
 
   next();
 };
+
+export const requireCompanyWriteAccess = requireTenantWriteAccess;
