@@ -69,6 +69,7 @@ class AuditItem {
     this.selectedClause,
     this.suggestedClause,
     this.matchScore,
+    this.response,
     this.notes,
     this.processId,
     this.processName,
@@ -83,6 +84,7 @@ class AuditItem {
   final IsoClause? selectedClause;
   final IsoClause? suggestedClause;
   final double? matchScore;
+  final String? response;
   final String? notes;
   final String? processId;
   final String? processName;
@@ -96,6 +98,7 @@ class AuditItem {
         value['status'] is! String ||
         value['createdAt'] is! String ||
         (value['matchScore'] != null && value['matchScore'] is! num) ||
+        (value['response'] != null && value['response'] is! String) ||
         (value['notes'] != null && value['notes'] is! String) ||
         (value['department'] != null && value['department'] is! String) ||
         (value['source'] != null && value['source'] is! String) ||
@@ -130,6 +133,7 @@ class AuditItem {
           ? null
           : IsoClause.fromJson(value['suggestedClause']),
       matchScore: (value['matchScore'] as num?)?.toDouble(),
+      response: value['response'] as String?,
       notes: value['notes'] as String?,
       processId: (value['process'] as Map<String, dynamic>?)?['id'] as String?,
       processName:
@@ -502,20 +506,22 @@ class AuditService {
     String prompt, {
     String? processId,
     String? department,
+    String? response,
     String? notes,
   }) async {
-    final response = await _authService.apiClient.request(
+    final result = await _authService.apiClient.request(
       'POST',
       'audits/$auditId/items',
       body: {
         'prompt': prompt,
         'processId': processId,
         'department': department,
+        'response': response,
         'notes': notes,
       },
       headers: _authService.sessionHeaders,
     );
-    return AuditItem.fromJson(response['item']);
+    return AuditItem.fromJson(result['item']);
   }
 
   Future<AuditItem> updateItem(

@@ -36,10 +36,26 @@ class AuditReportService {
         text:
             'No conformes: ${audit.items.where((item) => item.status == 'NON_COMPLIANT').length}',
       ),
+      pw.Bullet(
+        text:
+            'Observaciones: ${audit.items.where((item) => item.status == 'OBSERVATION').length}',
+      ),
+      pw.Bullet(
+        text:
+            'Oportunidades de mejora: ${audit.items.where((item) => item.status == 'IMPROVEMENT_OPPORTUNITY').length}',
+      ),
+      pw.Bullet(
+        text:
+            'No aplica: ${audit.items.where((item) => item.status == 'NOT_APPLICABLE').length}',
+      ),
+      pw.Bullet(
+        text:
+            'Pendientes: ${audit.items.where((item) => item.status == 'PENDING').length}',
+      ),
       pw.Bullet(text: 'Hallazgos registrados: ${audit.findings.length}'),
       pw.Bullet(
         text:
-            'NC: ${audit.findings.where((finding) => finding.type == 'NC').length} · CON: ${audit.findings.where((finding) => finding.type == 'CON').length} · OBS: ${audit.findings.where((finding) => finding.type == 'OBS').length} · OM: ${audit.findings.where((finding) => finding.type == 'OM').length}',
+            'Hallazgos formales — NC: ${audit.findings.where((finding) => finding.type == 'NC').length} · CON: ${audit.findings.where((finding) => finding.type == 'CON').length} · OBS: ${audit.findings.where((finding) => finding.type == 'OBS').length} · OM: ${audit.findings.where((finding) => finding.type == 'OM').length}',
       ),
       pw.SizedBox(height: 12),
       pw.Header(level: 1, child: pw.Text('Preguntas y resultados')),
@@ -63,7 +79,10 @@ class AuditReportService {
             pw.Text(
               'Cláusula: ${item.selectedClause!.code} · ${item.selectedClause!.title}',
             ),
-          if (item.notes?.isNotEmpty == true) pw.Text('Notas: ${item.notes}'),
+          if (item.response?.isNotEmpty == true)
+            pw.Text('Respuesta del auditor: ${item.response}'),
+          if (item.notes?.isNotEmpty == true)
+            pw.Text('Evidencia / notas: ${item.notes}'),
           pw.SizedBox(height: 8),
         ]);
       }
@@ -87,6 +106,8 @@ class AuditReportService {
           pw.Text('Evidencia objetiva: ${finding.evidence}'),
           if (relatedItem != null)
             pw.Text('Pregunta relacionada: ${relatedItem.prompt}'),
+          if (relatedItem?.response?.isNotEmpty == true)
+            pw.Text('Respuesta del auditor: ${relatedItem!.response}'),
           if (finding.actionPlan?.isNotEmpty == true)
             pw.Text(
               'Plan de contingencia / acción correctiva: ${finding.actionPlan}',
@@ -120,9 +141,21 @@ class AuditReportService {
       _paragraph(
         'No conformes: ${audit.items.where((item) => item.status == 'NON_COMPLIANT').length}',
       ),
+      _paragraph(
+        'Observaciones: ${audit.items.where((item) => item.status == 'OBSERVATION').length}',
+      ),
+      _paragraph(
+        'Oportunidades de mejora: ${audit.items.where((item) => item.status == 'IMPROVEMENT_OPPORTUNITY').length}',
+      ),
+      _paragraph(
+        'No aplica: ${audit.items.where((item) => item.status == 'NOT_APPLICABLE').length}',
+      ),
+      _paragraph(
+        'Pendientes: ${audit.items.where((item) => item.status == 'PENDING').length}',
+      ),
       _paragraph('Hallazgos registrados: ${audit.findings.length}'),
       _paragraph(
-        'NC: ${audit.findings.where((finding) => finding.type == 'NC').length} · CON: ${audit.findings.where((finding) => finding.type == 'CON').length} · OBS: ${audit.findings.where((finding) => finding.type == 'OBS').length} · OM: ${audit.findings.where((finding) => finding.type == 'OM').length}',
+        'Hallazgos formales — NC: ${audit.findings.where((finding) => finding.type == 'NC').length} · CON: ${audit.findings.where((finding) => finding.type == 'CON').length} · OBS: ${audit.findings.where((finding) => finding.type == 'OBS').length} · OM: ${audit.findings.where((finding) => finding.type == 'OM').length}',
       ),
       _paragraph('Preguntas y resultados', style: 'Heading1'),
     ];
@@ -149,8 +182,11 @@ class AuditReportService {
             ),
           );
         }
+        if (item.response?.isNotEmpty == true) {
+          paragraphs.add(_paragraph('Respuesta del auditor: ${item.response}'));
+        }
         if (item.notes?.isNotEmpty == true) {
-          paragraphs.add(_paragraph('Notas: ${item.notes}'));
+          paragraphs.add(_paragraph('Evidencia / notas: ${item.notes}'));
         }
       }
     }
@@ -179,6 +215,11 @@ class AuditReportService {
           paragraphs.add(
             _paragraph('Pregunta relacionada: ${relatedItem.prompt}'),
           );
+          if (relatedItem.response?.isNotEmpty == true) {
+            paragraphs.add(
+              _paragraph('Respuesta del auditor: ${relatedItem.response}'),
+            );
+          }
         }
         if (finding.actionPlan?.isNotEmpty == true) {
           paragraphs.add(
@@ -270,6 +311,8 @@ class AuditReportService {
   String _statusLabel(String status) => switch (status) {
     'COMPLIANT' => 'Conforme',
     'NON_COMPLIANT' => 'No conforme',
+    'OBSERVATION' => 'Observación',
+    'IMPROVEMENT_OPPORTUNITY' => 'Oportunidad de mejora',
     'NOT_APPLICABLE' => 'No aplica',
     _ => 'Pendiente',
   };

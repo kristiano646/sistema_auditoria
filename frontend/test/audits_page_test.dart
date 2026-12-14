@@ -42,6 +42,7 @@ void main() {
             processId: 'process-id',
             processName: 'Gestión de calidad',
             department: 'Calidad',
+            response: 'El procedimiento está aprobado y vigente.',
             selectedClause: IsoClause(
               id: 'clause-id',
               code: '7.5',
@@ -120,7 +121,7 @@ void main() {
         find.text('El análisis final aún no está habilitado'),
         findsOneWidget,
       );
-      expect(find.text('Agregar resultado'), findsNothing);
+      expect(find.text('Agregar hallazgo'), findsNothing);
       expect(find.text('NC-01 · Control documental incompleto'), findsNothing);
       final allQuestionsTab = find.widgetWithText(Tab, 'Todas');
       await tester.ensureVisible(allQuestionsTab);
@@ -162,6 +163,7 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.text('Respuesta del auditor'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
@@ -210,7 +212,7 @@ void main() {
       }
       final addFindingButton = find.widgetWithText(
         FilledButton,
-        'Agregar resultado',
+        'Agregar hallazgo',
       );
       await tester.ensureVisible(addFindingButton);
       await tester.tap(addFindingButton);
@@ -239,6 +241,22 @@ void main() {
       await tester.ensureVisible(allQuestionsTab);
       await tester.tap(allQuestionsTab);
       await tester.pumpAndSettle();
+      expect(
+        find.text(
+          'Respuesta del auditor: El procedimiento está aprobado y vigente.',
+        ),
+        findsOneWidget,
+      );
+      final itemStatusDropdown = find.byType(DropdownButton<String>).first;
+      await tester.ensureVisible(itemStatusDropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(itemStatusDropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('Observación'), findsOneWidget);
+      expect(find.text('Oportunidad de mejora'), findsOneWidget);
+      await tester.tap(find.text('Observación'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
 
       await tester.tap(find.byTooltip('Editar nombre'));
       await tester.pumpAndSettle();
@@ -296,4 +314,11 @@ class _FakeAuditService extends AuditService {
   ) async => [
     ClauseSuggestion(clause: audit.items.single.selectedClause!, score: 0.9),
   ];
+
+  @override
+  Future<AuditItem> updateItem(
+    String auditId,
+    String itemId,
+    Map<String, Object?> data,
+  ) async => audit.items.single;
 }

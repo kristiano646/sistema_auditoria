@@ -1,15 +1,47 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  createAuditItemSchema,
   createAuditQuestionTemplateSchema,
   createAuditFindingSchema,
+  updateAuditItemSchema,
   updateAuditSchema,
   updateAuditFindingSchema,
 } from "../src/modules/audits/audits.schemas.js";
 
+const auditItemId = "11111111-1111-4111-8111-111111111111";
+
+test("audit questions accept auditor responses and all review classifications", () => {
+  assert.equal(
+    createAuditItemSchema.safeParse({
+      prompt: "¿Se controla la información documentada?",
+      response: "El procedimiento está aprobado y vigente.",
+    }).success,
+    true,
+  );
+  for (const status of [
+    "PENDING",
+    "COMPLIANT",
+    "NON_COMPLIANT",
+    "OBSERVATION",
+    "IMPROVEMENT_OPPORTUNITY",
+    "NOT_APPLICABLE",
+  ]) {
+    assert.equal(
+      updateAuditItemSchema.safeParse({ status }).success,
+      true,
+      `status ${status} should be accepted`,
+    );
+  }
+  assert.equal(
+    updateAuditItemSchema.safeParse({ response: "x".repeat(6001) }).success,
+    false,
+  );
+});
+
 test("audit findings require an allowed classification and objective evidence", () => {
   const parsed = createAuditFindingSchema.safeParse({
-    itemId: null,
+    itemId: auditItemId,
     type: "NC",
     title: "Control documental",
     description: "No se encontró evidencia de aprobación.",
@@ -20,7 +52,7 @@ test("audit findings require an allowed classification and objective evidence", 
   assert.equal(parsed.success, true);
   assert.equal(
     createAuditFindingSchema.safeParse({
-      itemId: null,
+      itemId: auditItemId,
       type: "OTHER",
       title: "Control",
       description: "Falta verificar.",
@@ -30,7 +62,7 @@ test("audit findings require an allowed classification and objective evidence", 
   );
   assert.equal(
     createAuditFindingSchema.safeParse({
-      itemId: null,
+      itemId: auditItemId,
       type: "NC",
       title: "Control",
       description: "Falta verificar.",
@@ -40,13 +72,23 @@ test("audit findings require an allowed classification and objective evidence", 
   );
   assert.equal(
     createAuditFindingSchema.safeParse({
-      itemId: null,
+      itemId: auditItemId,
       type: "OBS",
       title: "Seguimiento de indicadores",
       description: "Se identificó una desviación puntual.",
       evidence: "Se revisó el tablero de indicadores de octubre.",
     }).success,
     true,
+  );
+  assert.equal(
+    createAuditFindingSchema.safeParse({
+      itemId: null,
+      type: "NC",
+      title: "Control documental",
+      description: "No se encontró evidencia de aprobación.",
+      evidence: "Se revisaron cinco registros del último periodo.",
+    }).success,
+    false,
   );
 });
 

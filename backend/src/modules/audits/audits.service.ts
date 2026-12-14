@@ -1,7 +1,7 @@
-import type { Prisma } from "../../generated/prisma/client.js";
 import { getDatabase } from "../../shared/database.js";
 import { HttpError } from "../../shared/http-error.js";
 import { suggestClauses } from "./clause-matching.service.js";
+import type {  AuditItemStatus, AuditStatus,Prisma } from "../../generated/prisma/client.js";
 import type {
   AddAuditProcessInput,
   CreateAuditInput,
@@ -13,6 +13,10 @@ import type {
   UpdateAuditItemInput,
   UpdateAuditQuestionTemplateInput,
 } from "./audits.schemas.js";
+
+// ---------------------------------------------------------------------------
+// Relaciones reutilizables
+// ---------------------------------------------------------------------------
 
 const auditRelations = {
   company: { select: { id: true, name: true } },
@@ -43,6 +47,34 @@ const auditQuestionTemplateRelations = {
   process: { select: { id: true, code: true, name: true, department: true } },
   clause: true,
 } satisfies Prisma.AuditQuestionTemplateInclude;
+
+// ---------------------------------------------------------------------------
+// Matriz de transiciones de estado
+// ---------------------------------------------------------------------------
+
+/**
+ * Transiciones permitidas para una auditoría.
+ * - Flujo lineal: DRAFT → IN_PROGRESS → IN_REVIEW → COMPLETED
+ * - Retroceso controlado: IN_REVIEW → IN_PROGRESS (solo si no hay hallazgos)
+ */
+const NEXT_STATUSES: Record<string, readonly string[]> = {
+  DRAFT: ["IN_PROGRESS"],
+  IN_PROGRESS: ["IN_REVIEW"],
+  IN_REVIEW: ["COMPLETED"],
+  COMPLETED: [],
+};
+
+/**
+ * Retrocesos permitidos. Se validan aparte porque requieren salvaguardas
+ * (ej. no debe haber hallazgos documentados).
+ */
+const BACKWARD_STATUS: Record<string, string> = {
+  IN_REVIEW: "IN_PROGRESS",
+};
+
+// ---------------------------------------------------------------------------
+// Listado y consulta
+// ---------------------------------------------------------------------------
 
 export async function listAudits(tenantId: string) {
   return getDatabase().audit.findMany({
@@ -88,6 +120,10 @@ export async function getAudit(tenantId: string, id: string) {
   return audit;
 }
 
+// ---------------------------------------------------------------------------
+// Creación de auditoría
+// ---------------------------------------------------------------------------
+
 export async function createAudit(tenantId: string, input: CreateAuditInput) {
   const database = getDatabase();
   const [company, standard] = await Promise.all([
@@ -113,6 +149,15 @@ export async function createAudit(tenantId: string, input: CreateAuditInput) {
       "Sube el PDF de la norma antes de crear una auditoría",
     );
   }
+
+  // Validación opcional de fecha futura (descomenta si la necesitas):
+  // if (input.scheduledAt && new Date(input.scheduledAt) <= new Date()) {
+  //   throw new HttpError(
+  //     400,
+  //     "INVALID_SCHEDULED_AT",
+  //     "La fecha programada debe ser futura",
+  //   );
+  // }
 
   if (input.processIds.length > 0) {
     const processCount = await database.process.count({
@@ -186,6 +231,10 @@ export async function createAudit(tenantId: string, input: CreateAuditInput) {
   });
   return getAudit(tenantId, audit.id);
 }
+
+// ---------------------------------------------------------------------------
+// Procesos de la auditoría
+// ---------------------------------------------------------------------------
 
 export async function addAuditProcess(
   tenantId: string,
@@ -266,39 +315,60 @@ export async function addAuditProcess(
   return getAudit(tenantId, auditId);
 }
 
+// ---------------------------------------------------------------------------
+// Actualización de auditoría (incluye transición de estado)
+// ---------------------------------------------------------------------------
+
 export async function updateAudit(
   tenantId: string,
   id: string,
   input: UpdateAuditInput,
 ) {
+  const database = getDatabase();
   const data: Prisma.AuditUpdateManyMutationInput = {};
+
+  let currentStatus: AuditStatus | undefined;
+
   if (input.name !== undefined) data.name = input.name;
+
   if (input.status !== undefined) {
-    const currentAudit = await getDatabase().audit.findFirst({
+    const currentAudit = await database.audit.findFirst({
       where: { id, tenantId, archivedAt: null },
       select: { status: true },
     });
     if (!currentAudit) {
       throw new HttpError(404, "AUDIT_NOT_FOUND", "No se encontró la auditoría");
     }
-    const nextStatuses = {
-      DRAFT: ["IN_PROGRESS"],
-      IN_PROGRESS: ["IN_REVIEW"],
-      IN_REVIEW: ["COMPLETED"],
-      COMPLETED: [],
-    } as const;
-    if (
-      input.status !== currentAudit.status &&
-      !(nextStatuses[currentAudit.status] as readonly string[]).includes(input.status)
-    ) {
-      throw new HttpError(
-        409,
-        "INVALID_AUDIT_STATUS_TRANSITION",
-        "La auditoría debe avanzar por ejecución, análisis final y cierre",
-      );
+    currentStatus = currentAudit.status;
+
+    if (input.status !== currentAudit.status) {
+      const allowed = NEXT_STATUSES[currentAudit.status] ?? [];
+      const backward = BACKWARD_STATUS[currentAudit.status];
+      const isBackward = backward !== undefined && input.status === backward;
+
+      if (isBackward) {
+        // Salvaguarda: no se puede retroceder si ya hay hallazgos documentados
+        const findingsCount = await database.auditFinding.count({
+          where: { auditId: id },
+        });
+        if (findingsCount > 0) {
+          throw new HttpError(
+            409,
+            "AUDIT_HAS_FINDINGS",
+            "No puedes retroceder mientras existan hallazgos documentados",
+          );
+        }
+      } else if (!allowed.includes(input.status)) {
+        throw new HttpError(
+          409,
+          "INVALID_AUDIT_STATUS_TRANSITION",
+          "La auditoría debe avanzar por ejecución, análisis final y cierre",
+        );
+      }
     }
     data.status = input.status;
   }
+
   if (input.auditorCompanyName !== undefined) {
     data.auditorCompanyName = input.auditorCompanyName;
   }
@@ -306,12 +376,31 @@ export async function updateAudit(
     data.scheduledAt = input.scheduledAt ? new Date(input.scheduledAt) : null;
   }
 
-  const result = await getDatabase().audit.updateMany({
-    where: { id, tenantId, archivedAt: null },
-    data,
-  });
+  // Guarda contra race condition: solo actualizar si el estado no cambió
+  // desde que lo leímos (solo aplica si venía status en el input).
+  const where: Prisma.AuditWhereInput = {
+  id,
+  tenantId,
+  archivedAt: null
+};
+if (currentStatus !== undefined) {
+  where.status = currentStatus;
+}
+
+const result = await database.audit.updateMany({ where, data });
   if (result.count === 0) {
-    throw new HttpError(404, "AUDIT_NOT_FOUND", "No se encontró la auditoría");
+    const exists = await database.audit.findFirst({
+      where: { id, tenantId, archivedAt: null },
+      select: { id: true },
+    });
+    if (!exists) {
+      throw new HttpError(404, "AUDIT_NOT_FOUND", "No se encontró la auditoría");
+    }
+    throw new HttpError(
+      409,
+      "AUDIT_CONCURRENT_UPDATE",
+      "La auditoría cambió mientras editabas. Recarga e intenta de nuevo.",
+    );
   }
   return getAudit(tenantId, id);
 }
@@ -325,6 +414,10 @@ export async function archiveAudit(tenantId: string, id: string): Promise<void> 
     throw new HttpError(404, "AUDIT_NOT_FOUND", "No se encontró la auditoría");
   }
 }
+
+// ---------------------------------------------------------------------------
+// Ítems de auditoría (preguntas)
+// ---------------------------------------------------------------------------
 
 export async function createAuditItem(
   tenantId: string,
@@ -379,6 +472,7 @@ export async function createAuditItem(
       prompt: input.prompt,
       processId: input.processId ?? null,
       department,
+      response: input.response,
       notes: input.notes,
       suggestedClauseId: bestSuggestion?.clause.id ?? null,
       matchScore: bestSuggestion?.score ?? null,
@@ -393,6 +487,9 @@ export async function getAuditItemSuggestions(
   auditId: string,
   itemId: string,
 ) {
+  // Nota: las sugerencias son de solo lectura, así que no restringimos por
+  // estado. Si en el futuro quieres limitarlo a IN_PROGRESS, agrega una guarda
+  // como en las otras funciones.
   const item = await getDatabase().auditItem.findFirst({
     where: {
       id: itemId,
@@ -428,24 +525,25 @@ export async function updateAuditItem(
   if (!audit) {
     throw new HttpError(404, "AUDIT_NOT_FOUND", "No se encontró la auditoría");
   }
-  if (
-    input.status !== undefined &&
-    audit.status !== "IN_REVIEW" &&
-    audit.status !== "COMPLETED"
-  ) {
+
+  // Clasificación (status): solo en IN_REVIEW
+  if (input.status !== undefined && audit.status !== "IN_REVIEW") {
     throw new HttpError(
       409,
       "AUDIT_NOT_IN_REVIEW",
       "La clasificación de preguntas se habilita durante el análisis final",
     );
   }
-  if (
-    (input.prompt !== undefined ||
-      input.processId !== undefined ||
-      input.department !== undefined ||
-      input.selectedClauseId !== undefined) &&
-    audit.status !== "IN_PROGRESS"
-  ) {
+
+  // Contenido editable de la pregunta: solo en IN_PROGRESS
+  const hasEditableContent =
+    input.prompt !== undefined ||
+    input.processId !== undefined ||
+    input.department !== undefined ||
+    input.selectedClauseId !== undefined ||
+    input.response !== undefined ||
+    input.notes !== undefined;
+  if (hasEditableContent && audit.status !== "IN_PROGRESS") {
     throw new HttpError(
       409,
       "AUDIT_NOT_IN_PROGRESS",
@@ -485,6 +583,7 @@ export async function updateAuditItem(
     data.selectedClauseId = input.selectedClauseId;
   }
   if (input.status !== undefined) data.status = input.status;
+  if (input.response !== undefined) data.response = input.response;
   if (input.notes !== undefined) data.notes = input.notes;
   if (input.processId !== undefined) {
     if (input.processId === null) {
@@ -565,6 +664,10 @@ export async function deleteAuditItem(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Hallazgos (Opción B: itemId opcional → hallazgos generales permitidos)
+// ---------------------------------------------------------------------------
+
 export async function createAuditFinding(
   tenantId: string,
   auditId: string,
@@ -579,6 +682,8 @@ export async function createAuditFinding(
     throw new HttpError(404, "AUDIT_NOT_FOUND", "No se encontró la auditoría");
   }
   assertAuditInReview(audit.status);
+
+  // itemId es opcional: si viene, validar que pertenezca a la auditoría
   if (input.itemId) {
     const item = await database.auditItem.findFirst({
       where: {
@@ -609,7 +714,7 @@ export async function createAuditFinding(
     return transaction.auditFinding.create({
       data: {
         auditId,
-        itemId: input.itemId,
+        itemId: input.itemId ?? null,
         number: sequence.findingSequence,
         type: input.type,
         title: input.title,
@@ -638,6 +743,8 @@ export async function updateAuditFinding(
     throw new HttpError(404, "AUDIT_NOT_FOUND", "No se encontró la auditoría");
   }
   assertAuditInReview(audit.status);
+
+  // Si viene itemId no nulo, validar que pertenezca a la auditoría
   if (input.itemId) {
     const item = await database.auditItem.findFirst({
       where: {
@@ -655,6 +762,7 @@ export async function updateAuditFinding(
       );
     }
   }
+
   const data: Prisma.AuditFindingUncheckedUpdateManyInput = {};
   if (input.itemId !== undefined) data.itemId = input.itemId;
   if (input.type !== undefined) data.type = input.type;
@@ -697,7 +805,7 @@ export async function deleteAuditFinding(
 }
 
 function assertAuditInReview(status: string): void {
-  if (status !== "IN_REVIEW" && status !== "COMPLETED") {
+  if (status !== "IN_REVIEW") {
     throw new HttpError(
       409,
       "AUDIT_NOT_IN_REVIEW",
@@ -705,6 +813,10 @@ function assertAuditInReview(status: string): void {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Plantillas de preguntas (pre-auditoría)
+// ---------------------------------------------------------------------------
 
 export async function listAuditQuestionTemplates(
   tenantId: string,

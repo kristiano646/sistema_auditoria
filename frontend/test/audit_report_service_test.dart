@@ -16,13 +16,21 @@ void main() {
     standardCode: 'ISO 9001',
     standardName: 'Gestión de calidad',
     standardVersion: '2015',
-    itemCount: 1,
+    itemCount: 2,
     items: [
       AuditItem(
         id: 'item-id',
         prompt: 'Verificar control documental',
         status: 'NON_COMPLIANT',
         createdAt: DateTime.utc(2026),
+        response: 'El procedimiento no estaba aprobado.',
+      ),
+      AuditItem(
+        id: 'observation-item-id',
+        prompt: 'Verificar seguimiento de indicadores',
+        status: 'OBSERVATION',
+        createdAt: DateTime.utc(2026),
+        response: 'El indicador se revisa trimestralmente.',
       ),
     ],
     findings: [
@@ -70,6 +78,18 @@ void main() {
     expect(xml, contains('NC-01'));
     expect(xml, contains('NC: 1'));
     expect(xml, contains('OBS: 1'));
+    expect(xml, contains('No conformes: 1'));
+    expect(xml, contains('Observaciones: 1'));
+    expect(
+      xml,
+      contains('Respuesta del auditor: El procedimiento no estaba aprobado.'),
+    );
+    expect(
+      xml,
+      contains(
+        'Respuesta del auditor: El indicador se revisa trimestralmente.',
+      ),
+    );
     expect(xml, contains('Clasificación: Observación'));
     expect(xml, contains('Control documental incompleto'));
     expect(xml, contains('Se revisaron cinco registros.'));

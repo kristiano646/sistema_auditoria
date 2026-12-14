@@ -155,9 +155,7 @@ class _ProcessesPageState extends State<ProcessesPage> {
         );
       }
     } finally {
-      if (mounted && showLoading) {
-        setState(() => _isLoading = false);
-      } else if (mounted) {
+      if (mounted) {
         setState(() => _isLoading = false);
       }
     }
@@ -429,11 +427,11 @@ class _ProcessesPageState extends State<ProcessesPage> {
     controller: _searchController,
     textInputAction: TextInputAction.search,
     onSubmitted: (_) => _loadProcesses(showLoading: true),
-    decoration: InputDecoration(
+    decoration: const InputDecoration(
       labelText: 'Buscar procesos',
       hintText: 'Código, nombre, clasificación o responsable',
-      prefixIcon: const Icon(Icons.search_rounded),
-      border: const OutlineInputBorder(),
+      prefixIcon: Icon(Icons.search_rounded),
+      border: OutlineInputBorder(),
     ),
   );
 }
@@ -516,13 +514,13 @@ class _ProcessCard extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                 ),
                 if (process.indicators?.isNotEmpty ?? false)
-                  Chip(
-                    label: const Text('Con indicadores'),
+                  const Chip(
+                    label: Text('Con indicadores'),
                     visualDensity: VisualDensity.compact,
                   ),
                 if (process.risks?.isNotEmpty ?? false)
-                  Chip(
-                    label: const Text('Con riesgos'),
+                  const Chip(
+                    label: Text('Con riesgos'),
                     visualDensity: VisualDensity.compact,
                   ),
               ],
@@ -588,6 +586,10 @@ class _ProcessesError extends StatelessWidget {
   }
 }
 
+// ============================================================================
+// MODAL DE PROCESO (rediseñado)
+// ============================================================================
+
 class _ProcessFormDialog extends StatefulWidget {
   const _ProcessFormDialog({this.process});
 
@@ -601,6 +603,34 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
   final _formKey = GlobalKey<FormState>();
   final Map<String, TextEditingController> _controllers = {};
   late String _status;
+  late String _classification ="";
+
+  static const List<_ClassificationOption> _classifications = [
+    _ClassificationOption(
+      value: 'Estratégico',
+      label: 'Estratégico',
+      description: 'Direcciona la organización',
+      icon: Icons.flag_outlined,
+    ),
+    _ClassificationOption(
+      value: 'Misional',
+      label: 'Misional',
+      description: 'Genera valor al cliente',
+      icon: Icons.star_outline_rounded,
+    ),
+    _ClassificationOption(
+      value: 'Operativo',
+      label: 'Operativo',
+      description: 'Soporta la operación diaria',
+      icon: Icons.settings_outlined,
+    ),
+    _ClassificationOption(
+      value: 'Apoyo',
+      label: 'Apoyo',
+      description: 'Recursos y soporte interno',
+      icon: Icons.support_outlined,
+    ),
+  ];
 
   @override
   void initState() {
@@ -609,7 +639,6 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
     final values = <String, String>{
       'code': process?.code ?? '',
       'name': process?.name ?? '',
-      'classification': process?.classification ?? 'Operativo o misional',
       'department': process?.department ?? '',
       'objective': process?.objective ?? '',
       'responsible': process?.responsible ?? '',
@@ -630,6 +659,19 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
       _controllers[entry.key] = TextEditingController(text: entry.value);
     }
     _status = process?.status ?? 'DRAFT';
+    _classification = _normalizeClassification(
+      process?.classification ?? 'Operativo',
+    );
+  }
+
+  String _normalizeClassification(String value) {
+    final lower = value.toLowerCase();
+    for (final option in _classifications) {
+      if (option.label.toLowerCase() == lower) {
+        return option.value;
+      }
+    }
+    return 'Operativo';
   }
 
   @override
@@ -653,6 +695,7 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
           ? null
           : value;
     }
+    data['classification'] = _classification;
     data['sortOrder'] = int.parse(_controllers['sortOrder']!.text.trim());
     data['status'] = _status;
     Navigator.pop(context, data);
@@ -661,75 +704,512 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
   @override
   Widget build(BuildContext context) {
     final editing = widget.process != null;
-    return AlertDialog(
-      title: Text(editing ? 'Editar proceso' : 'Nuevo proceso'),
-      scrollable: true,
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final field in _processFields)
-                TextFormField(
-                  key: ValueKey('process-${field.key}-field'),
-                  controller: _controllers[field.key],
-                  maxLines: field.maxLines,
-                  textCapitalization: field.key == 'code'
-                      ? TextCapitalization.characters
-                      : TextCapitalization.sentences,
-                  decoration: InputDecoration(labelText: field.label),
-                  validator: (value) {
-                    if (field.key == 'sortOrder') {
-                      final order = int.tryParse(value?.trim() ?? '');
-                      return order == null || order < 0
-                          ? 'Ingresa un número entero mayor o igual a cero'
-                          : null;
-                    }
-                    if (field.required && (value?.trim().isEmpty ?? true)) {
-                      return 'Este campo es obligatorio';
-                    }
-                    if (field.key == 'name' &&
-                        (value?.trim().length ?? 0) < 2) {
-                      return 'Ingresa al menos 2 caracteres';
-                    }
-                    if (field.key == 'classification' &&
-                        (value?.trim().length ?? 0) < 2) {
-                      return 'Ingresa una clasificación';
-                    }
-                    return null;
-                  },
-                ),
-              DropdownButtonFormField<String>(
-                initialValue: _status,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Estado'),
-                items: const [
-                  DropdownMenuItem(value: 'DRAFT', child: Text('Borrador')),
-                  DropdownMenuItem(value: 'ACTIVE', child: Text('Activo')),
-                  DropdownMenuItem(value: 'INACTIVE', child: Text('Inactivo')),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _status = value);
-                  }
-                },
+    final theme = Theme.of(context);
+    final isCompact = MediaQuery.of(context).size.width < 600;
+
+    return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isCompact ? 12 : 40,
+        vertical: 24,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 620,
+          maxHeight: MediaQuery.of(context).size.height * 0.92,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Header
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 16, 12, 16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer,
               ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.primary,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      editing ? Icons.edit_rounded : Icons.add_rounded,
+                      color: theme.colorScheme.onPrimary,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          editing ? 'Editar proceso' : 'Nuevo proceso',
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                        Text(
+                          editing
+                              ? 'Actualiza la caracterización del proceso'
+                              : 'Completa la caracterización del proceso',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Cerrar',
+                    onPressed: () => Navigator.pop(context),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      color: theme.colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            // Body
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const _SectionTitle(
+                        icon: Icons.info_outline_rounded,
+                        title: 'Información general',
+                      ),
+                      const SizedBox(height: 12),
+                      _FieldGrid(
+                        children: [
+                          _buildField('code'),
+                          _buildField('name'),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _buildField('department'),
+                      const SizedBox(height: 16),
+                      const _SectionTitle(
+                        icon: Icons.category_outlined,
+                        title: 'Tipo de proceso',
+                      ),
+                      const SizedBox(height: 12),
+                      _ClassificationSelector(
+                        options: _classifications,
+                        selected: _classification,
+                        onChanged: (value) =>
+                            setState(() => _classification = value),
+                      ),
+                      const SizedBox(height: 16),
+                      const _SectionTitle(
+                        icon: Icons.description_outlined,
+                        title: 'Caracterización',
+                      ),
+                      const SizedBox(height: 12),
+                      _buildField('objective'),
+                      const SizedBox(height: 12),
+                      _FieldGrid(
+                        children: [
+                          _buildField('responsible'),
+                          _buildField('sortOrder'),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      _buildField('scope'),
+                      const SizedBox(height: 16),
+                      const _SectionTitle(
+                        icon: Icons.swap_horiz_rounded,
+                        title: 'Entradas y salidas',
+                      ),
+                      const SizedBox(height: 12),
+                      _FieldGrid(
+                        children: [
+                          _buildField('inputs'),
+                          _buildField('outputs'),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const _SectionTitle(
+                        icon: Icons.list_alt_rounded,
+                        title: 'Actividades',
+                      ),
+                      const SizedBox(height: 12),
+                      _buildField('activities'),
+                      const SizedBox(height: 16),
+                      const _SectionTitle(
+                        icon: Icons.people_outline_rounded,
+                        title: 'Partes interesadas',
+                      ),
+                      const SizedBox(height: 12),
+                      _FieldGrid(
+                        children: [
+                          _buildField('suppliers'),
+                          _buildField('customers'),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      const _SectionTitle(
+                        icon: Icons.insights_outlined,
+                        title: 'Recursos, indicadores y riesgos',
+                      ),
+                      const SizedBox(height: 12),
+                      _buildField('resources'),
+                      const SizedBox(height: 12),
+                      _buildField('indicators'),
+                      const SizedBox(height: 12),
+                      _buildField('risks'),
+                      const SizedBox(height: 12),
+                      _buildField('controls'),
+                      const SizedBox(height: 16),
+                      const _SectionTitle(
+                        icon: Icons.notes_rounded,
+                        title: 'Observaciones y estado',
+                      ),
+                      const SizedBox(height: 12),
+                      _buildField('observations'),
+                      const SizedBox(height: 12),
+                      _buildStatusSelector(theme),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Footer
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surface,
+                border: Border(
+                  top: BorderSide(color: theme.colorScheme.outlineVariant),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.pop(context),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text('Cancelar'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.icon(
+                      onPressed: _submit,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size.fromHeight(48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: Icon(
+                        editing ? Icons.save_rounded : Icons.check_rounded,
+                      ),
+                      label: Text(
+                        editing ? 'Guardar cambios' : 'Crear proceso',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildField(String key) {
+    final field = _processFields.firstWhere((f) => f.key == key);
+    return TextFormField(
+      key: ValueKey('process-$key-field'),
+      controller: _controllers[key],
+      maxLines: field.maxLines,
+      textCapitalization: key == 'code'
+          ? TextCapitalization.characters
+          : TextCapitalization.sentences,
+      decoration: InputDecoration(
+        labelText: field.label,
+        alignLabelWithHint: field.maxLines > 1,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        filled: true,
+        fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+      ),
+      validator: (value) {
+        if (key == 'sortOrder') {
+          final order = int.tryParse(value?.trim() ?? '');
+          return order == null || order < 0
+              ? 'Ingresa un número entero mayor o igual a cero'
+              : null;
+        }
+        if (field.required && (value?.trim().isEmpty ?? true)) {
+          return 'Este campo es obligatorio';
+        }
+        if (key == 'name' && (value?.trim().length ?? 0) < 2) {
+          return 'Ingresa al menos 2 caracteres';
+        }
+        return null;
+      },
+    );
+  }
+
+  Widget _buildStatusSelector(ThemeData theme) {
+    return DropdownButtonFormField<String>(
+      initialValue: _status,
+      isExpanded: true,
+      decoration: InputDecoration(
+        labelText: 'Estado',
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        filled: true,
+        fillColor: theme.colorScheme.surfaceContainerHighest,
+        prefixIcon: Icon(_statusIcon(_status)),
+      ),
+      items: const [
+        DropdownMenuItem(value: 'DRAFT', child: Text('Borrador')),
+        DropdownMenuItem(value: 'ACTIVE', child: Text('Activo')),
+        DropdownMenuItem(value: 'INACTIVE', child: Text('Inactivo')),
+      ],
+      onChanged: (value) {
+        if (value != null) {
+          setState(() => _status = value);
+        }
+      },
+    );
+  }
+
+  IconData _statusIcon(String status) => switch (status) {
+    'ACTIVE' => Icons.check_circle_outline_rounded,
+    'INACTIVE' => Icons.pause_circle_outline_rounded,
+    _ => Icons.edit_note_rounded,
+  };
+}
+
+// ============================================================================
+// WIDGETS AUXILIARES
+// ============================================================================
+
+class _ClassificationOption {
+  const _ClassificationOption({
+    required this.value,
+    required this.label,
+    required this.description,
+    required this.icon,
+  });
+
+  final String value;
+  final String label;
+  final String description;
+  final IconData icon;
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({required this.icon, required this.title});
+
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: theme.colorScheme.primary),
+        const SizedBox(width: 8),
+        Text(
+          title,
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Divider(color: theme.colorScheme.outlineVariant, height: 1),
+        ),
+      ],
+    );
+  }
+}
+
+class _FieldGrid extends StatelessWidget {
+  const _FieldGrid({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final isCompact = MediaQuery.of(context).size.width < 560;
+    if (isCompact || children.length == 1) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            children[i],
+          ],
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < children.length; i++) ...[
+          if (i > 0) const SizedBox(width: 12),
+          Expanded(
+            flex: children.length == 2 && i == 1 ? 2 : 1,
+            child: children[i],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ClassificationSelector extends StatelessWidget {
+  const _ClassificationSelector({
+    required this.options,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  final List<_ClassificationOption> options;
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isCompact = MediaQuery.of(context).size.width < 560;
+    final theme = Theme.of(context);
+
+    if (isCompact) {
+      return Column(
+        children: [
+          for (var i = 0; i < options.length; i++) ...[
+            if (i > 0) const SizedBox(height: 8),
+            _buildOption(context, options[i], theme),
+          ],
+        ],
+      );
+    }
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: _buildOption(context, options[0], theme)),
+            const SizedBox(width: 8),
+            Expanded(child: _buildOption(context, options[1], theme)),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: _buildOption(context, options[2], theme)),
+            const SizedBox(width: 8),
+            Expanded(child: _buildOption(context, options[3], theme)),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOption(
+    BuildContext context,
+    _ClassificationOption option,
+    ThemeData theme,
+  ) {
+    final isSelected = option.value == selected;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: () => onChanged(option.value),
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? theme.colorScheme.primaryContainer
+                : theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: isSelected
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outlineVariant,
+              width: isSelected ? 2 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.surface,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  option.icon,
+                  size: 18,
+                  color: isSelected
+                      ? theme.colorScheme.onPrimary
+                      : theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      option.label,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: isSelected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    Text(
+                      option.description,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: isSelected
+                            ? theme.colorScheme.onPrimaryContainer
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isSelected)
+                Icon(
+                  Icons.check_circle_rounded,
+                  size: 18,
+                  color: theme.colorScheme.primary,
+                ),
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(editing ? 'Guardar cambios' : 'Crear proceso'),
-        ),
-      ],
     );
   }
 }
@@ -751,7 +1231,6 @@ class _ProcessField {
 const _processFields = <_ProcessField>[
   _ProcessField('code', 'Código *', required: true),
   _ProcessField('name', 'Nombre *', required: true),
-  _ProcessField('classification', 'Tipo de proceso *', required: true),
   _ProcessField('department', 'Departamento'),
   _ProcessField('objective', 'Objetivo', maxLines: 3),
   _ProcessField('responsible', 'Responsable'),
