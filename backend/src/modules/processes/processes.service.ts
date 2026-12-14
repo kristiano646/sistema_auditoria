@@ -94,6 +94,7 @@ export async function updateProcess(
   if (input.code !== undefined) data.code = input.code;
   if (input.name !== undefined) data.name = input.name;
   if (input.classification !== undefined) data.classification = input.classification;
+  if (input.department !== undefined) data.department = input.department;
   if (input.objective !== undefined) data.objective = input.objective;
   if (input.responsible !== undefined) data.responsible = input.responsible;
   if (input.scope !== undefined) data.scope = input.scope;

@@ -7,6 +7,13 @@ const optionalNotes = z
   .max(2000)
   .nullish()
   .transform((value) => value || null);
+const optionalText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullish()
+    .transform((value) => value || null);
 
 const auditFields = {
   name: z.string().trim().min(2).max(160),
@@ -15,12 +22,17 @@ const auditFields = {
   scheduledAt: optionalDate,
 };
 
-export const createAuditSchema = z.object(auditFields);
+export const createAuditSchema = z.object({
+  ...auditFields,
+  processIds: z.array(z.uuid()).max(100).default([]),
+  auditorCompanyName: optionalText(160),
+});
 export const updateAuditSchema = z
   .object({
     name: auditFields.name,
     scheduledAt: auditFields.scheduledAt,
-    status: z.enum(["DRAFT", "IN_PROGRESS", "COMPLETED"]),
+    status: z.enum(["DRAFT", "IN_PROGRESS", "IN_REVIEW", "COMPLETED"]),
+    auditorCompanyName: optionalText(160),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0);
@@ -29,6 +41,9 @@ export const auditIdSchema = z.uuid();
 
 export const createAuditItemSchema = z.object({
   prompt: z.string().trim().min(3).max(1000),
+  processId: z.uuid().nullish(),
+  department: optionalText(120),
+  notes: optionalNotes,
 });
 
 export const updateAuditItemSchema = z
@@ -37,13 +52,62 @@ export const updateAuditItemSchema = z
     selectedClauseId: z.uuid().nullable(),
     status: z.enum(["PENDING", "COMPLIANT", "NON_COMPLIANT", "NOT_APPLICABLE"]),
     notes: optionalNotes,
+    processId: z.uuid().nullable(),
+    department: optionalText(120),
   })
   .partial()
   .refine((value) => Object.keys(value).length > 0);
 
 export const auditItemIdSchema = z.uuid();
 
+const findingFields = {
+  itemId: z.uuid().nullable(),
+  type: z.enum(["NC", "CON", "OBS", "OM"]),
+  title: z.string().trim().min(2).max(200),
+  description: z.string().trim().min(5).max(6000),
+  requirement: z.string().trim().max(6000).nullish().transform((value) => value || null),
+  evidence: z.string().trim().min(5).max(6000),
+  actionPlan: z.string().trim().max(6000).nullish().transform((value) => value || null),
+};
+
+export const createAuditFindingSchema = z.object(findingFields);
+export const updateAuditFindingSchema = z
+  .object(findingFields)
+  .partial()
+  .refine((value) => Object.keys(value).length > 0);
+export const auditFindingIdSchema = z.uuid();
+
+export const auditQuestionTemplateListSchema = z.object({
+  companyId: z.uuid(),
+  standardId: z.uuid(),
+});
+export const addAuditProcessSchema = z.object({ processId: z.uuid() });
+export const createAuditQuestionTemplateSchema = z.object({
+  companyId: z.uuid(),
+  standardId: z.uuid(),
+  processId: z.uuid(),
+  clauseId: z.uuid(),
+  prompt: z.string().trim().min(3).max(1000),
+});
+export const updateAuditQuestionTemplateSchema = z
+  .object({
+    clauseId: z.uuid(),
+    prompt: z.string().trim().min(3).max(1000),
+  })
+  .partial()
+  .refine((value) => Object.keys(value).length > 0);
+export const auditQuestionTemplateIdSchema = z.uuid();
+
 export type CreateAuditInput = z.output<typeof createAuditSchema>;
 export type UpdateAuditInput = z.output<typeof updateAuditSchema>;
 export type CreateAuditItemInput = z.output<typeof createAuditItemSchema>;
 export type UpdateAuditItemInput = z.output<typeof updateAuditItemSchema>;
+export type CreateAuditFindingInput = z.output<typeof createAuditFindingSchema>;
+export type UpdateAuditFindingInput = z.output<typeof updateAuditFindingSchema>;
+export type CreateAuditQuestionTemplateInput = z.output<
+  typeof createAuditQuestionTemplateSchema
+>;
+export type UpdateAuditQuestionTemplateInput = z.output<
+  typeof updateAuditQuestionTemplateSchema
+>;
+export type AddAuditProcessInput = z.output<typeof addAuditProcessSchema>;

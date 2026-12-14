@@ -10,7 +10,7 @@
     "build": "prisma generate && tsc -p tsconfig.json",
     "start": "node dist/server.js",
     "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test tests/auth-security.test.ts tests/standards.test.ts tests/clause-matching.test.ts tests/pdf-clause-index.test.ts tests/processes.test.ts",
+    "test": "tsx --test tests/auth-security.test.ts tests/standards.test.ts tests/clause-matching.test.ts tests/pdf-clause-index.test.ts tests/processes.test.ts tests/documents.test.ts tests/audit-question-generation.test.ts tests/audit-findings.test.ts",
     "db:generate": "prisma generate",
     "db:validate": "prisma validate",
     "db:migrate:dev": "prisma migrate dev",

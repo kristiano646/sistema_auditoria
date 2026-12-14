@@ -53,15 +53,30 @@ class ApiClient {
     required String fieldName,
     required String fileName,
     required List<int> bytes,
+    Map<String, String> fields = const {},
     Map<String, String> headers = const {},
   }) async {
     final request = http.MultipartRequest('POST', _endpoint(path))
       ..headers.addAll({'Accept': 'application/json', ...headers})
+      ..fields.addAll(fields)
       ..files.add(
         http.MultipartFile.fromBytes(fieldName, bytes, filename: fileName),
       );
     final response = await http.Response.fromStream(await _client.send(request));
     return _decodeResponse(response);
+  }
+
+  Future<http.Response> download(
+    String path, {
+    Map<String, String> headers = const {},
+  }) async {
+    final request = http.Request('GET', _endpoint(path))
+      ..headers.addAll({'Accept': '*/*', ...headers});
+    final response = await http.Response.fromStream(await _client.send(request));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      _decodeResponse(response);
+    }
+    return response;
   }
 
   Map<String, dynamic> _decodeResponse(http.Response response) {

@@ -56,6 +56,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('la tarjeta de acceso queda centrada en escritorio ancho', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const AuditoriaApp());
+    await tester.pumpAndSettle();
+
+    final card = find.byKey(const ValueKey('login-layout-card'));
+    expect(tester.getCenter(card).dx, 715);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('la barra lateral de escritorio renderiza sin errores', (
     tester,
   ) async {

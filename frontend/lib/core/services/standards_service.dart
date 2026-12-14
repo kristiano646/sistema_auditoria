@@ -134,12 +134,18 @@ class StandardsService {
         document['fileName'] is! String ||
         document['clauseCount'] is! int ||
         document['uploadedAt'] is! String) {
-      throw const ApiException(502, 'La respuesta de carga del PDF no es válida');
+      throw const ApiException(
+        502,
+        'La respuesta de carga del PDF no es válida',
+      );
     }
 
     final uploadedAt = DateTime.tryParse(document['uploadedAt'] as String);
     if (uploadedAt == null) {
-      throw const ApiException(502, 'La respuesta de carga del PDF no es válida');
+      throw const ApiException(
+        502,
+        'La respuesta de carga del PDF no es válida',
+      );
     }
     return UploadedIsoStandardPdf(
       fileName: document['fileName'] as String,
@@ -155,6 +161,22 @@ class StandardsService {
       headers: _authService.sessionHeaders,
     );
   }
+
+  Future<List<IsoClauseSummary>> clauses(String standardId) async {
+    final response = await _authService.apiClient.request(
+      'GET',
+      'standards/$standardId/clauses',
+      headers: _authService.sessionHeaders,
+    );
+    final clauses = response['clauses'];
+    if (clauses is! List) {
+      throw const ApiException(
+        502,
+        'La respuesta de cláusulas ISO no es válida',
+      );
+    }
+    return clauses.map(IsoClauseSummary.fromJson).toList(growable: false);
+  }
 }
 
 class UploadedIsoStandardPdf {
@@ -167,4 +189,37 @@ class UploadedIsoStandardPdf {
   final String fileName;
   final int clauseCount;
   final DateTime uploadedAt;
+}
+
+class IsoClauseSummary {
+  const IsoClauseSummary({
+    required this.id,
+    required this.code,
+    required this.title,
+    required this.page,
+  });
+
+  final String id;
+  final String code;
+  final String title;
+  final int page;
+
+  factory IsoClauseSummary.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['id'] is! String ||
+        value['code'] is! String ||
+        value['title'] is! String ||
+        value['page'] is! int) {
+      throw const ApiException(
+        502,
+        'La respuesta de cláusulas ISO no es válida',
+      );
+    }
+    return IsoClauseSummary(
+      id: value['id'] as String,
+      code: value['code'] as String,
+      title: value['title'] as String,
+      page: value['page'] as int,
+    );
+  }
 }

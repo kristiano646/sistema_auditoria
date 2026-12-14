@@ -8,6 +8,7 @@ class ProcessRecord {
     required this.code,
     required this.name,
     required this.classification,
+    this.department,
     required this.status,
     required this.sortOrder,
     required this.createdAt,
@@ -31,6 +32,7 @@ class ProcessRecord {
   final String code;
   final String name;
   final String classification;
+  final String? department;
   final String status;
   final int sortOrder;
   final DateTime createdAt;
@@ -80,6 +82,7 @@ class ProcessRecord {
       code: value['code'] as String,
       name: value['name'] as String,
       classification: value['classification'] as String,
+      department: optionalText('department'),
       status: value['status'] as String,
       sortOrder: value['sortOrder'] as int,
       createdAt: createdAt,

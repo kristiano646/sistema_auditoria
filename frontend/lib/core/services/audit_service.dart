@@ -23,7 +23,10 @@ class IsoClause {
         value['title'] is! String ||
         value['page'] is! int ||
         value['content'] is! String) {
-      throw const ApiException(502, 'La respuesta de cláusula ISO no es válida');
+      throw const ApiException(
+        502,
+        'La respuesta de cláusula ISO no es válida',
+      );
     }
 
     return IsoClause(
@@ -44,7 +47,10 @@ class ClauseSuggestion {
 
   factory ClauseSuggestion.fromJson(Object? value) {
     if (value is! Map<String, dynamic> || value['score'] is! num) {
-      throw const ApiException(502, 'La respuesta de sugerencias ISO no es válida');
+      throw const ApiException(
+        502,
+        'La respuesta de sugerencias ISO no es válida',
+      );
     }
 
     return ClauseSuggestion(
@@ -64,6 +70,10 @@ class AuditItem {
     this.suggestedClause,
     this.matchScore,
     this.notes,
+    this.processId,
+    this.processName,
+    this.department,
+    this.source = 'MANUAL',
   });
 
   final String id;
@@ -74,6 +84,10 @@ class AuditItem {
   final IsoClause? suggestedClause;
   final double? matchScore;
   final String? notes;
+  final String? processId;
+  final String? processName;
+  final String? department;
+  final String source;
 
   factory AuditItem.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -82,7 +96,14 @@ class AuditItem {
         value['status'] is! String ||
         value['createdAt'] is! String ||
         (value['matchScore'] != null && value['matchScore'] is! num) ||
-        (value['notes'] != null && value['notes'] is! String)) {
+        (value['notes'] != null && value['notes'] is! String) ||
+        (value['department'] != null && value['department'] is! String) ||
+        (value['source'] != null && value['source'] is! String) ||
+        (value['process'] != null &&
+            (value['process'] is! Map<String, dynamic> ||
+                (value['process'] as Map<String, dynamic>)['id'] is! String ||
+                (value['process'] as Map<String, dynamic>)['name']
+                    is! String))) {
       throw const ApiException(
         502,
         'La respuesta del punto de auditoría no es válida',
@@ -91,7 +112,10 @@ class AuditItem {
 
     final createdAt = DateTime.tryParse(value['createdAt'] as String);
     if (createdAt == null) {
-      throw const ApiException(502, 'La respuesta del punto de auditoría no es válida');
+      throw const ApiException(
+        502,
+        'La respuesta del punto de auditoría no es válida',
+      );
     }
 
     return AuditItem(
@@ -107,6 +131,126 @@ class AuditItem {
           : IsoClause.fromJson(value['suggestedClause']),
       matchScore: (value['matchScore'] as num?)?.toDouble(),
       notes: value['notes'] as String?,
+      processId: (value['process'] as Map<String, dynamic>?)?['id'] as String?,
+      processName:
+          (value['process'] as Map<String, dynamic>?)?['name'] as String?,
+      department: value['department'] as String?,
+      source: value['source'] as String? ?? 'MANUAL',
+    );
+  }
+}
+
+class AuditFinding {
+  const AuditFinding({
+    required this.id,
+    required this.number,
+    required this.type,
+    required this.title,
+    required this.description,
+    required this.evidence,
+    this.itemId,
+    this.requirement,
+    this.actionPlan,
+  });
+
+  final String id;
+  final int number;
+  final String type;
+  final String title;
+  final String description;
+  final String evidence;
+  final String? itemId;
+  final String? requirement;
+  final String? actionPlan;
+
+  String get reference => '$type-${number.toString().padLeft(2, '0')}';
+
+  factory AuditFinding.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['id'] is! String ||
+        value['number'] is! int ||
+        value['type'] is! String ||
+        value['title'] is! String ||
+        value['description'] is! String ||
+        value['evidence'] is! String ||
+        (value['itemId'] != null && value['itemId'] is! String) ||
+        (value['requirement'] != null && value['requirement'] is! String) ||
+        (value['actionPlan'] != null && value['actionPlan'] is! String)) {
+      throw const ApiException(502, 'La respuesta del hallazgo no es válida');
+    }
+    return AuditFinding(
+      id: value['id'] as String,
+      number: value['number'] as int,
+      type: value['type'] as String,
+      title: value['title'] as String,
+      description: value['description'] as String,
+      evidence: value['evidence'] as String,
+      itemId: value['itemId'] as String?,
+      requirement: value['requirement'] as String?,
+      actionPlan: value['actionPlan'] as String?,
+    );
+  }
+}
+
+class AuditQuestionTemplate {
+  const AuditQuestionTemplate({
+    required this.id,
+    required this.prompt,
+    required this.processId,
+    required this.processCode,
+    required this.processName,
+    this.department,
+    this.clauseId,
+    this.clauseCode,
+    this.clauseTitle,
+  });
+
+  final String id;
+  final String prompt;
+  final String processId;
+  final String processCode;
+  final String processName;
+  final String? department;
+  final String? clauseId;
+  final String? clauseCode;
+  final String? clauseTitle;
+
+  factory AuditQuestionTemplate.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['id'] is! String ||
+        value['prompt'] is! String ||
+        value['process'] is! Map<String, dynamic> ||
+        (value['clause'] != null && value['clause'] is! Map<String, dynamic>)) {
+      throw const ApiException(
+        502,
+        'La respuesta de preguntas preparadas no es válida',
+      );
+    }
+    final process = value['process'] as Map<String, dynamic>;
+    final clause = value['clause'] as Map<String, dynamic>?;
+    if (process['id'] is! String ||
+        process['code'] is! String ||
+        process['name'] is! String ||
+        (process['department'] != null && process['department'] is! String) ||
+        (clause != null &&
+            (clause['id'] is! String ||
+                clause['code'] is! String ||
+                clause['title'] is! String))) {
+      throw const ApiException(
+        502,
+        'La respuesta de preguntas preparadas no es válida',
+      );
+    }
+    return AuditQuestionTemplate(
+      id: value['id'] as String,
+      prompt: value['prompt'] as String,
+      processId: process['id'] as String,
+      processCode: process['code'] as String,
+      processName: process['name'] as String,
+      department: process['department'] as String?,
+      clauseId: clause?['id'] as String?,
+      clauseCode: clause?['code'] as String?,
+      clauseTitle: clause?['title'] as String?,
     );
   }
 }
@@ -123,8 +267,12 @@ class AuditRecord {
     required this.standardName,
     required this.standardVersion,
     required this.itemCount,
+    this.findingCount = 0,
     this.scheduledAt,
     this.items = const [],
+    this.findings = const [],
+    this.processes = const [],
+    this.auditorCompanyName,
   });
 
   final String id;
@@ -139,6 +287,10 @@ class AuditRecord {
   final int itemCount;
   final DateTime? scheduledAt;
   final List<AuditItem> items;
+  final List<AuditFinding> findings;
+  final int findingCount;
+  final List<AuditProcessRecord> processes;
+  final String? auditorCompanyName;
 
   factory AuditRecord.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -170,9 +322,15 @@ class AuditRecord {
     }
     final count = value['_count'];
     final itemsValue = value['items'];
+    final findingsValue = value['findings'];
+    final processesValue = value['processes'];
     if ((count != null &&
             (count is! Map<String, dynamic> || count['items'] is! int)) ||
-        (itemsValue != null && itemsValue is! List)) {
+        (itemsValue != null && itemsValue is! List) ||
+        (findingsValue != null && findingsValue is! List) ||
+        (processesValue != null && processesValue is! List) ||
+        (value['auditorCompanyName'] != null &&
+            value['auditorCompanyName'] is! String)) {
       throw const ApiException(502, 'La respuesta de auditoría no es válida');
     }
 
@@ -190,10 +348,67 @@ class AuditRecord {
           ? count['items'] as int
           : (itemsValue as List?)?.length ?? 0,
       scheduledAt: scheduledAt,
-      items: (itemsValue as List?)
+      items:
+          (itemsValue as List?)
               ?.map(AuditItem.fromJson)
               .toList(growable: false) ??
           const [],
+      findings:
+          (findingsValue as List?)
+              ?.map(AuditFinding.fromJson)
+              .toList(growable: false) ??
+          const [],
+      findingCount: count is Map<String, dynamic> && count['findings'] is int
+          ? count['findings']
+          : findingsValue is List
+          ? findingsValue.length
+          : 0,
+      processes:
+          (processesValue as List?)
+              ?.map(AuditProcessRecord.fromJson)
+              .toList(growable: false) ??
+          const [],
+      auditorCompanyName: value['auditorCompanyName'] as String?,
+    );
+  }
+}
+
+class AuditProcessRecord {
+  const AuditProcessRecord({
+    required this.id,
+    required this.code,
+    required this.name,
+    this.department,
+  });
+
+  final String id;
+  final String code;
+  final String name;
+  final String? department;
+
+  factory AuditProcessRecord.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['process'] is! Map<String, dynamic>) {
+      throw const ApiException(
+        502,
+        'La respuesta de procesos de auditoría no es válida',
+      );
+    }
+    final process = value['process'] as Map<String, dynamic>;
+    if (process['id'] is! String ||
+        process['code'] is! String ||
+        process['name'] is! String ||
+        (process['department'] != null && process['department'] is! String)) {
+      throw const ApiException(
+        502,
+        'La respuesta de procesos de auditoría no es válida',
+      );
+    }
+    return AuditProcessRecord(
+      id: process['id'] as String,
+      code: process['code'] as String,
+      name: process['name'] as String,
+      department: process['department'] as String?,
     );
   }
 }
@@ -235,6 +450,16 @@ class AuditService {
     return AuditRecord.fromJson(response['audit']);
   }
 
+  Future<AuditRecord> addProcess(String auditId, String processId) async {
+    final response = await _authService.apiClient.request(
+      'POST',
+      'audits/$auditId/processes',
+      body: {'processId': processId},
+      headers: _authService.sessionHeaders,
+    );
+    return AuditRecord.fromJson(response['audit']);
+  }
+
   Future<AuditRecord> update(String id, Map<String, Object?> data) async {
     final response = await _authService.apiClient.request(
       'PATCH',
@@ -253,7 +478,10 @@ class AuditService {
     );
   }
 
-  Future<List<ClauseSuggestion>> suggestions(String auditId, String itemId) async {
+  Future<List<ClauseSuggestion>> suggestions(
+    String auditId,
+    String itemId,
+  ) async {
     final response = await _authService.apiClient.request(
       'GET',
       'audits/$auditId/items/$itemId/suggestions',
@@ -261,18 +489,30 @@ class AuditService {
     );
     final suggestions = response['suggestions'];
     if (suggestions is! List) {
-      throw const ApiException(502, 'La respuesta de sugerencias ISO no es válida');
+      throw const ApiException(
+        502,
+        'La respuesta de sugerencias ISO no es válida',
+      );
     }
-    return suggestions
-        .map(ClauseSuggestion.fromJson)
-        .toList(growable: false);
+    return suggestions.map(ClauseSuggestion.fromJson).toList(growable: false);
   }
 
-  Future<AuditItem> createItem(String auditId, String prompt) async {
+  Future<AuditItem> createItem(
+    String auditId,
+    String prompt, {
+    String? processId,
+    String? department,
+    String? notes,
+  }) async {
     final response = await _authService.apiClient.request(
       'POST',
       'audits/$auditId/items',
-      body: {'prompt': prompt},
+      body: {
+        'prompt': prompt,
+        'processId': processId,
+        'department': department,
+        'notes': notes,
+      },
       headers: _authService.sessionHeaders,
     );
     return AuditItem.fromJson(response['item']);
@@ -296,6 +536,95 @@ class AuditService {
     await _authService.apiClient.request(
       'DELETE',
       'audits/$auditId/items/$itemId',
+      headers: _authService.sessionHeaders,
+    );
+  }
+
+  Future<AuditFinding> createFinding(
+    String auditId,
+    Map<String, Object?> data,
+  ) async {
+    final response = await _authService.apiClient.request(
+      'POST',
+      'audits/$auditId/findings',
+      body: data,
+      headers: _authService.sessionHeaders,
+    );
+    return AuditFinding.fromJson(response['finding']);
+  }
+
+  Future<AuditFinding> updateFinding(
+    String auditId,
+    String findingId,
+    Map<String, Object?> data,
+  ) async {
+    final response = await _authService.apiClient.request(
+      'PATCH',
+      'audits/$auditId/findings/$findingId',
+      body: data,
+      headers: _authService.sessionHeaders,
+    );
+    return AuditFinding.fromJson(response['finding']);
+  }
+
+  Future<void> deleteFinding(String auditId, String findingId) async {
+    await _authService.apiClient.request(
+      'DELETE',
+      'audits/$auditId/findings/$findingId',
+      headers: _authService.sessionHeaders,
+    );
+  }
+
+  Future<List<AuditQuestionTemplate>> listQuestionTemplates({
+    required String companyId,
+    required String standardId,
+  }) async {
+    final response = await _authService.apiClient.request(
+      'GET',
+      'audits/question-templates?companyId=$companyId&standardId=$standardId',
+      headers: _authService.sessionHeaders,
+    );
+    final templates = response['templates'];
+    if (templates is! List) {
+      throw const ApiException(
+        502,
+        'La respuesta de preguntas preparadas no es válida',
+      );
+    }
+    return templates
+        .map(AuditQuestionTemplate.fromJson)
+        .toList(growable: false);
+  }
+
+  Future<AuditQuestionTemplate> createQuestionTemplate(
+    Map<String, Object?> data,
+  ) async {
+    final response = await _authService.apiClient.request(
+      'POST',
+      'audits/question-templates',
+      body: data,
+      headers: _authService.sessionHeaders,
+    );
+    return AuditQuestionTemplate.fromJson(response['template']);
+  }
+
+  Future<AuditQuestionTemplate> updateQuestionTemplate(
+    String id,
+    Map<String, Object?> data,
+  ) async {
+    final response = await _authService.apiClient.request(
+      'PATCH',
+      'audits/question-templates/$id',
+      body: data,
+      headers: _authService.sessionHeaders,
+    );
+    return AuditQuestionTemplate.fromJson(response['template']);
+  }
+
+  Future<void> deleteQuestionTemplate(String id) async {
+    await _authService.apiClient.request(
+      'DELETE',
+      'audits/question-templates/$id',
       headers: _authService.sessionHeaders,
     );
   }

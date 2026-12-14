@@ -110,18 +110,23 @@ class _LoginPageState extends State<LoginPage> {
                 horizontal: isDesktop ? 40 : 20,
                 vertical: verticalPadding,
               ),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: availableHeight,
-                  maxWidth: 1180,
-                ),
-                child: Center(
-                  child: isDesktop
-                      ? _desktopLayout(
-                          compact: compactDesktop,
-                          availableHeight: availableHeight,
-                        )
-                      : _mobileLayout(isTablet: isTablet),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: availableHeight,
+                    maxWidth: 1180,
+                  ),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Center(
+                      child: isDesktop
+                          ? _desktopLayout(
+                              compact: compactDesktop,
+                              availableHeight: availableHeight,
+                            )
+                          : _mobileLayout(isTablet: isTablet),
+                    ),
+                  ),
                 ),
               ),
             );
@@ -138,6 +143,8 @@ class _LoginPageState extends State<LoginPage> {
     required double availableHeight,
   }) {
     return Container(
+      key: const ValueKey('login-layout-card'),
+      width: double.infinity,
       constraints: BoxConstraints(
         minHeight: compact ? 0 : 600,
         maxHeight: compact ? availableHeight : 760,

@@ -16,6 +16,7 @@ enum TenantRole {
 enum AuditStatus {
   DRAFT
   IN_PROGRESS
+  IN_REVIEW
   COMPLETED
 }
 
@@ -24,6 +25,19 @@ enum AuditItemStatus {
   COMPLIANT
   NON_COMPLIANT
   NOT_APPLICABLE
+}
+
+enum AuditItemSource {
+  MANUAL
+  GENERATED
+  PREPARED
+}
+
+enum AuditFindingType {
+  NC
+  CON
+  OBS
+  OM
 }
 
 enum ProcessStatus {
@@ -44,6 +58,8 @@ model Tenant {
   isoStandards IsoStandard[]
   audits      Audit[]
   processes   Process[]
+  companyDocuments CompanyDocument[]
+  auditQuestionTemplates AuditQuestionTemplate[]
 }
 
 model User {
@@ -98,11 +114,33 @@ model Company {
   updatedAt    DateTime  @updatedAt
   tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   audits       Audit[]
+  auditQuestionTemplates AuditQuestionTemplate[]
   processes    Process[]
+  companyDocuments CompanyDocument[]
 
   @@unique([tenantId, taxId])
   @@index([tenantId, name])
   @@index([tenantId, archivedAt])
+}
+
+model CompanyDocument {
+  id          String   @id @default(uuid()) @db.Uuid
+  tenantId    String   @db.Uuid
+  companyId   String   @db.Uuid
+  title       String   @db.VarChar(160)
+  category    String   @db.VarChar(100)
+  fileName    String   @db.VarChar(255)
+  contentType String   @db.VarChar(120)
+  objectKey   String   @db.VarChar(500)
+  fileSize    Int
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, companyId, sortOrder])
+  @@index([tenantId, companyId, category])
 }
 
 model IsoStandard {
@@ -122,6 +160,7 @@ model IsoStandard {
   tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   clauses     IsoClause[]
   audits      Audit[]
+  questionTemplates AuditQuestionTemplate[]
 
   @@unique([tenantId, code])
   @@index([tenantId, name])
@@ -140,6 +179,7 @@ model IsoClause {
   standard   IsoStandard @relation(fields: [standardId], references: [id], onDelete: Cascade)
   selectedInAuditItems AuditItem[] @relation("SelectedClause")
   suggestedInAuditItems AuditItem[] @relation("SuggestedClause")
+  auditQuestionTemplates AuditQuestionTemplate[]
 
   @@unique([standardId, code])
   @@index([standardId, page])
@@ -153,6 +193,8 @@ model Audit {
   name         String      @db.VarChar(160)
   scheduledAt  DateTime?
   status       AuditStatus @default(DRAFT)
+  auditorCompanyName String? @db.VarChar(160)
+  findingSequence Int      @default(0)
   archivedAt   DateTime?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
@@ -160,15 +202,60 @@ model Audit {
   company      Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
   standard     IsoStandard @relation(fields: [standardId], references: [id], onDelete: Restrict)
   items        AuditItem[]
+  processes    AuditProcess[]
+  findings     AuditFinding[]
 
   @@index([tenantId, scheduledAt])
   @@index([tenantId, status])
 }
 
+model AuditQuestionTemplate {
+  id         String     @id @default(uuid()) @db.Uuid
+  tenantId   String     @db.Uuid
+  companyId  String     @db.Uuid
+  standardId String     @db.Uuid
+  processId  String     @db.Uuid
+  clauseId   String?    @db.Uuid
+  prompt     String     @db.VarChar(1000)
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  tenant     Tenant     @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  company    Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  standard   IsoStandard @relation(fields: [standardId], references: [id], onDelete: Restrict)
+  process    Process    @relation(fields: [processId], references: [id], onDelete: Cascade)
+  clause     IsoClause? @relation(fields: [clauseId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, companyId, standardId, processId, createdAt])
+  @@index([clauseId])
+}
+
+model AuditFinding {
+  id          String           @id @default(uuid()) @db.Uuid
+  auditId     String           @db.Uuid
+  itemId      String?          @db.Uuid
+  number      Int
+  type        AuditFindingType
+  title       String           @db.VarChar(200)
+  description String           @db.Text
+  requirement String?          @db.Text
+  evidence    String           @db.Text
+  actionPlan  String?          @db.Text
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  audit       Audit            @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  item        AuditItem?       @relation(fields: [itemId], references: [id], onDelete: SetNull)
+
+  @@unique([auditId, number])
+  @@index([auditId, type, number])
+}
+
 model AuditItem {
   id                String          @id @default(uuid()) @db.Uuid
   auditId           String          @db.Uuid
+  processId         String?         @db.Uuid
+  department        String?         @db.VarChar(120)
   prompt            String          @db.VarChar(1000)
+  source            AuditItemSource @default(MANUAL)
   selectedClauseId  String?         @db.Uuid
   suggestedClauseId String?         @db.Uuid
   matchScore        Float?
@@ -177,10 +264,24 @@ model AuditItem {
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
   audit             Audit           @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  process           Process?        @relation(fields: [processId], references: [id], onDelete: SetNull)
   selectedClause    IsoClause?      @relation("SelectedClause", fields: [selectedClauseId], references: [id], onDelete: SetNull)
   suggestedClause   IsoClause?      @relation("SuggestedClause", fields: [suggestedClauseId], references: [id], onDelete: SetNull)
+  findings          AuditFinding[]
 
   @@index([auditId, createdAt])
+  @@index([auditId, department, createdAt])
+}
+
+model AuditProcess {
+  auditId   String   @db.Uuid
+  processId String   @db.Uuid
+  createdAt DateTime @default(now())
+  audit     Audit    @relation(fields: [auditId], references: [id], onDelete: Cascade)
+  process   Process  @relation(fields: [processId], references: [id], onDelete: Cascade)
+
+  @@id([auditId, processId])
+  @@index([processId])
 }
 
 model Process {
@@ -190,6 +291,7 @@ model Process {
   code           String        @db.VarChar(60)
   name           String        @db.VarChar(160)
   classification String        @db.VarChar(100)
+  department     String?       @db.VarChar(120)
   objective      String?       @db.Text
   responsible    String?       @db.VarChar(160)
   scope          String?       @db.Text
@@ -210,6 +312,9 @@ model Process {
   updatedAt      DateTime      @updatedAt
   tenant         Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   company        Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  auditProcesses AuditProcess[]
+  auditItems     AuditItem[]
+  questionTemplates AuditQuestionTemplate[]
 
   @@unique([tenantId, companyId, code])
   @@index([tenantId, companyId, status, sortOrder])

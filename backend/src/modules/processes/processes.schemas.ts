@@ -17,6 +17,7 @@ const processFields = {
     .transform((value) => value.toUpperCase()),
   name: z.string().trim().min(2).max(160),
   classification: z.string().trim().min(2).max(100),
+  department: optionalText(120),
   objective: optionalText(5000),
   responsible: optionalText(160),
   scope: optionalText(5000),

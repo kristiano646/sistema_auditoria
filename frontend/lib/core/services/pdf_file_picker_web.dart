@@ -6,11 +6,17 @@ import 'package:web/web.dart' as web;
 
 import 'selected_pdf_file.dart';
 
-Future<SelectedPdfFile?> pickPdfFile() {
+Future<SelectedFile?> pickPdfFile() => _pickFile('application/pdf,.pdf');
+
+Future<SelectedFile?> pickCompanyDocumentFile() => _pickFile(
+  '.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.webp',
+);
+
+Future<SelectedFile?> _pickFile(String acceptedTypes) {
   final completer = Completer<SelectedPdfFile?>();
   final input = web.HTMLInputElement()
     ..type = 'file'
-    ..accept = 'application/pdf,.pdf';
+    ..accept = acceptedTypes;
 
   input.addEventListener(
     'cancel',
@@ -40,7 +46,7 @@ Future<SelectedPdfFile?> pickPdfFile() {
         );
       } else if (result != null && result.isA<JSArrayBuffer>()) {
         completer.complete(
-          SelectedPdfFile(
+          SelectedFile(
             name: file.name,
             bytes: Uint8List.view((result as JSArrayBuffer).toDart),
           ),

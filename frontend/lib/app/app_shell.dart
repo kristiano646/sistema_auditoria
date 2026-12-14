@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/constants/app_destinations.dart';
 import '../core/services/audit_service.dart';
 import '../core/services/auth_service.dart';
+import '../core/services/company_document_service.dart';
 import '../core/services/company_service.dart';
 import '../core/services/process_service.dart';
 import '../core/services/standards_service.dart';
@@ -10,6 +11,7 @@ import '../core/utils/responsive_breakpoints.dart';
 import '../core/widgets/module_placeholder_view.dart';
 import '../core/widgets/side_navigation.dart';
 import '../features/audits/audits_page.dart';
+import '../features/audits/pre_audit_page.dart';
 import '../features/companies/companies_page.dart';
 import '../features/dashboard/dashboard_page.dart';
 import '../features/documents/documents_page.dart';
@@ -36,11 +38,15 @@ class _AppShellState extends State<AppShell> {
   late final CompanyService _companyService = CompanyService(
     widget.authService,
   );
+  late final CompanyDocumentService _companyDocumentService =
+      CompanyDocumentService(widget.authService);
   late final StandardsService _standardsService = StandardsService(
     widget.authService,
   );
   late final AuditService _auditService = AuditService(widget.authService);
-  late final ProcessService _processService = ProcessService(widget.authService);
+  late final ProcessService _processService = ProcessService(
+    widget.authService,
+  );
   late AppDestination _currentDestination;
 
   @override
@@ -73,6 +79,13 @@ class _AppShellState extends State<AppShell> {
         auditService: _auditService,
         companyService: _companyService,
         standardsService: _standardsService,
+        processService: _processService,
+      ),
+      AppDestinations.preAudit => PreAuditPage(
+        auditService: _auditService,
+        companyService: _companyService,
+        standardsService: _standardsService,
+        processService: _processService,
       ),
       AppDestinations.standards => StandardsPage(
         standardsService: _standardsService,
@@ -81,7 +94,10 @@ class _AppShellState extends State<AppShell> {
         companyService: _companyService,
         processService: _processService,
       ),
-      AppDestinations.documents => const DocumentsPage(),
+      AppDestinations.documents => DocumentsPage(
+        companyService: _companyService,
+        documentService: _companyDocumentService,
+      ),
       AppDestinations.settings => const SettingsPage(),
       _ => ModulePlaceholderView(destination: _currentDestination),
     };

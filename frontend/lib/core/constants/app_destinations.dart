@@ -30,8 +30,14 @@ abstract final class AppDestinations {
   static const audits = AppDestination(
     route: '/audits',
     label: 'Auditorías',
-    description: 'Planificación y seguimiento de auditorías',
+    description: 'Ejecución, análisis y cierre de auditorías',
     icon: Icons.fact_check_outlined,
+  );
+  static const preAudit = AppDestination(
+    route: '/pre-audit',
+    label: 'PreAuditoría',
+    description: 'Preparación de preguntas por norma y proceso',
+    icon: Icons.checklist_outlined,
   );
   static const standards = AppDestination(
     route: '/standards',
@@ -62,6 +68,7 @@ abstract final class AppDestinations {
     dashboard,
     companies,
     audits,
+    preAudit,
     standards,
     processes,
     documents,

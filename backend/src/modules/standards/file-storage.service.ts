@@ -15,8 +15,8 @@ function getS3Config() {
   if (!env.S3_BUCKET || !env.S3_ACCESS_KEY_ID || !env.S3_SECRET_ACCESS_KEY) {
     throw new HttpError(
       503,
-      "PDF_STORAGE_NOT_CONFIGURED",
-      "El almacenamiento privado de PDF no está configurado",
+      "PRIVATE_FILE_STORAGE_NOT_CONFIGURED",
+      "El almacenamiento privado de archivos no está configurado",
     );
   }
 
@@ -45,15 +45,37 @@ function getLocalPath(key: string): string {
   return target;
 }
 
-export function ensurePdfStorageConfigured(): void {
+export function ensurePrivateStorageConfigured(): void {
   if (env.ISO_PDF_STORAGE === "s3") {
     getS3Config();
   }
 }
 
+export const ensurePdfStorageConfigured = ensurePrivateStorageConfigured;
+
+export function buildAttachmentDisposition(fileName: string): string {
+  const fallbackName = fileName
+    .replace(/[^\x20-\x7e]/gu, "_")
+    .replace(/["\\]/gu, "_");
+  const encodedName = encodeURIComponent(fileName).replace(
+    /[!'()*]/gu,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+  return `attachment; filename="${fallbackName}"; filename*=UTF-8''${encodedName}`;
+}
+
 export async function savePrivatePdf(
   key: string,
   fileName: string,
+  content: Buffer,
+): Promise<void> {
+  await savePrivateFile(key, fileName, "application/pdf", content);
+}
+
+export async function savePrivateFile(
+  key: string,
+  fileName: string,
+  contentType: string,
   content: Buffer,
 ): Promise<void> {
   if (env.ISO_PDF_STORAGE === "s3") {
@@ -64,8 +86,8 @@ export async function savePrivatePdf(
         Key: key,
         Body: content,
         ContentLength: content.byteLength,
-        ContentType: "application/pdf",
-        ContentDisposition: `attachment; filename="${fileName.replace(/["\\\r\n]/gu, "_")}"`,
+        ContentType: contentType,
+        ContentDisposition: buildAttachmentDisposition(fileName),
       }),
     );
     return;
@@ -77,13 +99,33 @@ export async function savePrivatePdf(
 }
 
 export async function readPrivatePdf(key: string): Promise<Buffer> {
+  return readPrivateObject(
+    key,
+    "PDF_NOT_FOUND",
+    "No se encontró el PDF de la norma",
+  );
+}
+
+export async function readPrivateFile(key: string): Promise<Buffer> {
+  return readPrivateObject(
+    key,
+    "PRIVATE_FILE_NOT_FOUND",
+    "No se encontró el archivo",
+  );
+}
+
+async function readPrivateObject(
+  key: string,
+  errorCode: string,
+  message: string,
+): Promise<Buffer> {
   if (env.ISO_PDF_STORAGE === "s3") {
     const { bucket, client } = getS3Config();
     const result = await client.send(
       new GetObjectCommand({ Bucket: bucket, Key: key }),
     );
     if (!result.Body) {
-      throw new HttpError(404, "PDF_NOT_FOUND", "No se encontró el PDF de la norma");
+      throw new HttpError(404, errorCode, message);
     }
     return Buffer.from(await result.Body.transformToByteArray());
   }
@@ -97,13 +139,17 @@ export async function readPrivatePdf(key: string): Promise<Buffer> {
       "code" in error &&
       error.code === "ENOENT"
     ) {
-      throw new HttpError(404, "PDF_NOT_FOUND", "No se encontró el PDF de la norma");
+      throw new HttpError(404, errorCode, message);
     }
     throw error;
   }
 }
 
 export async function removePrivatePdf(key: string): Promise<void> {
+  await removePrivateFile(key);
+}
+
+export async function removePrivateFile(key: string): Promise<void> {
   if (env.ISO_PDF_STORAGE === "s3") {
     const { bucket, client } = getS3Config();
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));

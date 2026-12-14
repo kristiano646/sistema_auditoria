@@ -39,6 +39,9 @@ void main() {
             prompt: 'Verificar el control de documentos y registros',
             status: 'PENDING',
             createdAt: DateTime.utc(2026),
+            processId: 'process-id',
+            processName: 'Gestión de calidad',
+            department: 'Calidad',
             selectedClause: IsoClause(
               id: 'clause-id',
               code: '7.5',
@@ -49,6 +52,26 @@ void main() {
                 'La información documentada debe estar controlada.',
               ).join(' '),
             ),
+          ),
+        ],
+        findings: const [
+          AuditFinding(
+            id: 'finding-id',
+            number: 1,
+            type: 'NC',
+            title: 'Control documental incompleto',
+            description: 'No se encontró el registro requerido.',
+            requirement: 'ISO 9001, cláusula 7.5',
+            evidence: 'Se revisaron los registros del periodo.',
+            itemId: 'item-id',
+          ),
+        ],
+        processes: const [
+          AuditProcessRecord(
+            id: 'process-id',
+            code: 'CAL-01',
+            name: 'Gestión de calidad',
+            department: 'Calidad',
           ),
         ],
       );
@@ -70,8 +93,43 @@ void main() {
       await tester.tap(auditTile);
       await tester.pumpAndSettle();
 
-      expect(find.text('Puntos de verificación'), findsOneWidget);
+      expect(find.widgetWithText(Tab, 'Todas'), findsOneWidget);
+      final processTab = find.widgetWithText(
+        Tab,
+        'CAL-01 · Gestión de calidad',
+      );
+      expect(processTab, findsOneWidget);
+      final resultsTab = find.widgetWithText(Tab, 'Resultados');
+      expect(resultsTab, findsOneWidget);
       expect(tester.takeException(), isNull);
+      await tester.ensureVisible(processTab);
+      await tester.tap(processTab);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Verificar el control de documentos y registros'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(resultsTab);
+      await tester.tap(resultsTab);
+      await tester.pumpAndSettle();
+      expect(
+        DefaultTabController.of(tester.element(find.byType(TabBar))).index,
+        2,
+      );
+      expect(
+        find.text('El análisis final aún no está habilitado'),
+        findsOneWidget,
+      );
+      expect(find.text('Agregar resultado'), findsNothing);
+      expect(find.text('NC-01 · Control documental incompleto'), findsNothing);
+      final allQuestionsTab = find.widgetWithText(Tab, 'Todas');
+      await tester.ensureVisible(allQuestionsTab);
+      await tester.tap(allQuestionsTab);
+      await tester.pumpAndSettle();
+      if (size.width < 360) {
+        await tester.drag(find.byType(TabBar), const Offset(-240, 0));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.byTooltip('Ver cláusula ISO'));
       await tester.pumpAndSettle();
       expect(find.text('Cerrar'), findsOneWidget);
@@ -79,18 +137,107 @@ void main() {
       await tester.tap(find.text('Cerrar'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Cambiar cláusula'));
+      await tester.drag(find.byType(ListView).last, const Offset(0, -320));
+      await tester.pumpAndSettle();
+      final changeClauseButton = find.text('Cambiar cláusula');
+      await tester.ensureVisible(changeClauseButton);
+      await tester.tap(changeClauseButton);
       await tester.pumpAndSettle();
       expect(find.text('Cláusulas sugeridas'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Cancelar'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Agregar punto'));
+      final addQuestionButton = find.widgetWithText(
+        FilledButton,
+        'Pregunta ad hoc',
+      );
+      await tester.ensureVisible(addQuestionButton);
+      await tester.tap(addQuestionButton);
       await tester.pumpAndSettle();
-      expect(find.text('Agregar punto de verificación'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Agregar pregunta'),
+        ),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
       await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.byTooltip('Avanzar etapa de auditoría'));
+      await tester.tap(find.byTooltip('Avanzar etapa de auditoría'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Iniciar análisis final'));
+      await tester.pumpAndSettle();
+      expect(find.text('Análisis final'), findsOneWidget);
+      if (size.width < 360) {
+        await tester.drag(find.byType(TabBar), const Offset(-240, 0));
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(resultsTab);
+      await tester.tap(resultsTab);
+      await tester.pumpAndSettle();
+      expect(
+        DefaultTabController.of(tester.element(find.byType(TabBar))).index,
+        2,
+      );
+      if (size.width < 360) {
+        await tester.drag(
+          find.byKey(const ValueKey('audit-results-list')),
+          const Offset(0, -500),
+        );
+        await tester.pumpAndSettle();
+      }
+      await tester.ensureVisible(
+        find.text('NC-01 · Control documental incompleto'),
+      );
+      expect(
+        find.text('NC-01 · Control documental incompleto'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Evidencia: Se revisaron los registros'),
+        findsOneWidget,
+      );
+      if (size.width < 360) {
+        await tester.drag(
+          find.byKey(const ValueKey('audit-results-list')),
+          const Offset(0, 500),
+        );
+        await tester.pumpAndSettle();
+      }
+      final addFindingButton = find.widgetWithText(
+        FilledButton,
+        'Agregar resultado',
+      );
+      await tester.ensureVisible(addFindingButton);
+      await tester.tap(addFindingButton);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Agregar hallazgo'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('NC'), findsOneWidget);
+      final classificationDropdown = find
+          .descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(DropdownButtonFormField<String>),
+          )
+          .first;
+      await tester.tap(classificationDropdown);
+      await tester.pumpAndSettle();
+      expect(find.text('OBS · Observación'), findsOneWidget);
+      await tester.tap(find.text('OBS · Observación'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(allQuestionsTab);
+      await tester.tap(allQuestionsTab);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byTooltip('Editar nombre'));
@@ -111,13 +258,36 @@ void main() {
 class _FakeAuditService extends AuditService {
   _FakeAuditService(super.authService, this.audit);
 
-  final AuditRecord audit;
+  AuditRecord audit;
 
   @override
   Future<List<AuditRecord>> list() async => [audit];
 
   @override
   Future<AuditRecord> get(String id) async => audit;
+
+  @override
+  Future<AuditRecord> update(String id, Map<String, Object?> data) async {
+    audit = AuditRecord(
+      id: audit.id,
+      name: data['name'] as String? ?? audit.name,
+      status: data['status'] as String? ?? audit.status,
+      companyId: audit.companyId,
+      companyName: audit.companyName,
+      standardId: audit.standardId,
+      standardCode: audit.standardCode,
+      standardName: audit.standardName,
+      standardVersion: audit.standardVersion,
+      itemCount: audit.itemCount,
+      findingCount: audit.findingCount,
+      scheduledAt: audit.scheduledAt,
+      items: audit.items,
+      findings: audit.findings,
+      processes: audit.processes,
+      auditorCompanyName: audit.auditorCompanyName,
+    );
+    return audit;
+  }
 
   @override
   Future<List<ClauseSuggestion>> suggestions(

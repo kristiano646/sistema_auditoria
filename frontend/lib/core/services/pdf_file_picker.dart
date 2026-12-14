@@ -1,7 +1,7 @@
+import 'file_picker.dart' as file_picker;
 import 'selected_pdf_file.dart';
-import 'pdf_file_picker_stub.dart'
-    if (dart.library.html) 'pdf_file_picker_web.dart' as implementation;
 
+export 'file_picker.dart' show pickCompanyDocumentFile;
 export 'selected_pdf_file.dart';
 
-Future<SelectedPdfFile?> pickPdfFile() => implementation.pickPdfFile();
+Future<SelectedPdfFile?> pickPdfFile() => file_picker.pickPdfFile();

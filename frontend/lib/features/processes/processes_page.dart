@@ -60,9 +60,8 @@ class _ProcessesPageState extends State<ProcessesPage> {
       final companies = (await widget.companyService.list())
           .where((company) => company.isActive)
           .toList(growable: false);
-      final selectedCompanyId = companies.any(
-        (company) => company.id == _selectedCompanyId,
-      )
+      final selectedCompanyId =
+          companies.any((company) => company.id == _selectedCompanyId)
           ? _selectedCompanyId
           : companies.isEmpty
           ? null
@@ -366,7 +365,8 @@ class _ProcessesPageState extends State<ProcessesPage> {
                           Align(
                             alignment: Alignment.centerRight,
                             child: FilledButton.tonalIcon(
-                              onPressed: () => _loadProcesses(showLoading: true),
+                              onPressed: () =>
+                                  _loadProcesses(showLoading: true),
                               icon: const Icon(Icons.search_rounded),
                               label: const Text('Buscar'),
                             ),
@@ -610,6 +610,7 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
       'code': process?.code ?? '',
       'name': process?.name ?? '',
       'classification': process?.classification ?? 'Operativo o misional',
+      'department': process?.department ?? '',
       'objective': process?.objective ?? '',
       'responsible': process?.responsible ?? '',
       'scope': process?.scope ?? '',
@@ -751,6 +752,7 @@ const _processFields = <_ProcessField>[
   _ProcessField('code', 'Código *', required: true),
   _ProcessField('name', 'Nombre *', required: true),
   _ProcessField('classification', 'Tipo de proceso *', required: true),
+  _ProcessField('department', 'Departamento'),
   _ProcessField('objective', 'Objetivo', maxLines: 3),
   _ProcessField('responsible', 'Responsable'),
   _ProcessField('scope', 'Alcance', maxLines: 3),
