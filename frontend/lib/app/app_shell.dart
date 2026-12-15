@@ -12,6 +12,7 @@ import '../core/widgets/module_placeholder_view.dart';
 import '../core/widgets/side_navigation.dart';
 import '../features/audits/audits_page.dart';
 import '../features/audits/pre_audit_page.dart';
+import '../features/auditor_companies/auditor_companies_page.dart';
 import '../features/companies/companies_page.dart';
 import '../features/dashboard/dashboard_page.dart';
 import '../features/documents/documents_page.dart';
@@ -75,9 +76,15 @@ class _AppShellState extends State<AppShell> {
       AppDestinations.companies => CompaniesPage(
         companyService: _companyService,
       ),
+      AppDestinations.auditorCompanies => AuditorCompaniesPage(
+        companyService: _companyService,
+        documentService: _companyDocumentService,
+        auditService: _auditService,
+      ),
       AppDestinations.audits => AuditsPage(
         auditService: _auditService,
         companyService: _companyService,
+        companyDocumentService: _companyDocumentService,
         standardsService: _standardsService,
         processService: _processService,
       ),

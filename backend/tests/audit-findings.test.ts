@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createAuditItemSchema,
+  createAuditSchema,
   createAuditQuestionTemplateSchema,
   createAuditFindingSchema,
   updateAuditItemSchema,
@@ -126,5 +127,22 @@ test("audit lifecycle includes a separate final-analysis stage", () => {
   assert.equal(
     updateAuditSchema.safeParse({ status: "IN_REVIEW" }).success,
     true,
+  );
+});
+
+test("new audits require an auditor company selected before execution", () => {
+  const input = {
+    name: "Auditoría interna",
+    companyId: "11111111-1111-4111-8111-111111111111",
+    standardId: "22222222-2222-4222-8222-222222222222",
+    auditorCompanyId: "33333333-3333-4333-8333-333333333333",
+  };
+  assert.equal(createAuditSchema.safeParse(input).success, true);
+  assert.equal(
+    createAuditSchema.safeParse({
+      ...input,
+      auditorCompanyId: undefined,
+    }).success,
+    false,
   );
 });

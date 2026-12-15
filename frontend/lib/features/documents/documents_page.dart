@@ -47,7 +47,9 @@ class _DocumentsPageState extends State<DocumentsPage> {
 
   Future<void> _loadCompanies() async {
     try {
-      final companies = await widget.companyService.list();
+      final companies = (await widget.companyService.list())
+          .where((company) => company.companyType == 'AUDITEE')
+          .toList(growable: false);
       if (!mounted) return;
       final activeCompanies = companies
           .where((company) => company.isActive)

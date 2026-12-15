@@ -177,6 +177,15 @@ class StandardsService {
     }
     return clauses.map(IsoClauseSummary.fromJson).toList(growable: false);
   }
+
+  Future<IsoClauseDetail> getClause(String standardId, String clauseId) async {
+    final response = await _authService.apiClient.request(
+      'GET',
+      'standards/$standardId/clauses/$clauseId',
+      headers: _authService.sessionHeaders,
+    );
+    return IsoClauseDetail.fromJson(response['clause']);
+  }
 }
 
 class UploadedIsoStandardPdf {
@@ -220,6 +229,44 @@ class IsoClauseSummary {
       code: value['code'] as String,
       title: value['title'] as String,
       page: value['page'] as int,
+    );
+  }
+}
+
+class IsoClauseDetail {
+  const IsoClauseDetail({
+    required this.id,
+    required this.code,
+    required this.title,
+    required this.page,
+    required this.content,
+  });
+
+  final String id;
+  final String code;
+  final String title;
+  final int page;
+  final String content;
+
+  factory IsoClauseDetail.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['id'] is! String ||
+        value['code'] is! String ||
+        value['title'] is! String ||
+        value['page'] is! int ||
+        value['content'] is! String) {
+      throw const ApiException(
+        502,
+        'La respuesta de cláusula ISO no es válida',
+      );
+    }
+
+    return IsoClauseDetail(
+      id: value['id'] as String,
+      code: value['code'] as String,
+      title: value['title'] as String,
+      page: value['page'] as int,
+      content: value['content'] as String,
     );
   }
 }

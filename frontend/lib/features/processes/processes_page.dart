@@ -58,7 +58,9 @@ class _ProcessesPageState extends State<ProcessesPage> {
 
     try {
       final companies = (await widget.companyService.list())
-          .where((company) => company.isActive)
+          .where(
+            (company) => company.companyType == 'AUDITEE' && company.isActive,
+          )
           .toList(growable: false);
       final selectedCompanyId =
           companies.any((company) => company.id == _selectedCompanyId)
@@ -603,7 +605,7 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
   final _formKey = GlobalKey<FormState>();
   final Map<String, TextEditingController> _controllers = {};
   late String _status;
-  late String _classification ="";
+  late String _classification = "";
 
   static const List<_ClassificationOption> _classifications = [
     _ClassificationOption(
@@ -791,10 +793,7 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
                       ),
                       const SizedBox(height: 12),
                       _FieldGrid(
-                        children: [
-                          _buildField('code'),
-                          _buildField('name'),
-                        ],
+                        children: [_buildField('code'), _buildField('name')],
                       ),
                       const SizedBox(height: 12),
                       _buildField('department'),
@@ -947,9 +946,7 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
       decoration: InputDecoration(
         labelText: field.label,
         alignLabelWithHint: field.maxLines > 1,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-        ),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
         filled: true,
         fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
       ),

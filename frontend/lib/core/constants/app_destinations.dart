@@ -27,6 +27,12 @@ abstract final class AppDestinations {
     description: 'Organizaciones y espacios de trabajo',
     icon: Icons.apartment_outlined,
   );
+  static const auditorCompanies = AppDestination(
+    route: '/auditor-companies',
+    label: 'Empresa auditora',
+    description: 'Firmas, identidad visual y repositorio de documentos',
+    icon: Icons.business_center_outlined,
+  );
   static const audits = AppDestination(
     route: '/audits',
     label: 'Auditorías',
@@ -67,6 +73,7 @@ abstract final class AppDestinations {
   static const List<AppDestination> all = [
     dashboard,
     companies,
+    auditorCompanies,
     audits,
     preAudit,
     standards,

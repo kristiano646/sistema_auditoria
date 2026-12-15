@@ -56,6 +56,16 @@ void main() {
         find.textContaining('7.5 · Información documentada'),
         findsOneWidget,
       );
+      await tester.tap(find.byTooltip('Editar pregunta'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ver contenido de la cláusula'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Texto completo del apartado 7.5 para la auditoría.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cerrar'));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     },
   );
@@ -100,6 +110,16 @@ class _FakeStandardsService extends StandardsService {
       page: 20,
     ),
   ];
+
+  @override
+  Future<IsoClauseDetail> getClause(String standardId, String clauseId) async =>
+      const IsoClauseDetail(
+        id: 'clause-id',
+        code: '7.5',
+        title: 'Información documentada',
+        page: 20,
+        content: 'Texto completo del apartado 7.5 para la auditoría.',
+      );
 }
 
 class _FakeProcessService extends ProcessService {

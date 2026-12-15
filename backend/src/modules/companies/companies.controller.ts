@@ -4,6 +4,7 @@ import { getTenantContext } from "../../shared/auth-context.js";
 import {
   companyIdSchema,
   companySearchSchema,
+  companyTypeSchema,
   createCompanySchema,
   updateCompanySchema,
 } from "./companies.schemas.js";
@@ -16,12 +17,15 @@ import {
 
 export const listCompaniesController: RequestHandler = async (req, res) => {
   const search = companySearchSchema.safeParse(req.query.search);
-  if (!search.success) {
+  const companyType = companyTypeSchema.safeParse(req.query.companyType);
+  if (!search.success || !companyType.success) {
     throw new HttpError(400, "INVALID_SEARCH", "El filtro de busqueda no es valido");
   }
 
   const { tenantId } = getTenantContext(res.locals);
-  res.status(200).json({ companies: await listCompanies(tenantId, search.data) });
+  res.status(200).json({
+    companies: await listCompanies(tenantId, search.data, companyType.data),
+  });
 };
 
 export const createCompanyController: RequestHandler = async (req, res) => {

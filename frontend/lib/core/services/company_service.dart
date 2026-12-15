@@ -7,6 +7,9 @@ class Company {
     required this.name,
     required this.isActive,
     required this.createdAt,
+    this.companyType = 'AUDITEE',
+    this.primaryColor,
+    this.accentColor,
     this.taxId,
     this.industry,
     this.contactName,
@@ -19,6 +22,9 @@ class Company {
   final String name;
   final bool isActive;
   final DateTime createdAt;
+  final String companyType;
+  final String? primaryColor;
+  final String? accentColor;
   final String? taxId;
   final String? industry;
   final String? contactName;
@@ -31,7 +37,8 @@ class Company {
         value['id'] is! String ||
         value['name'] is! String ||
         value['isActive'] is! bool ||
-        value['createdAt'] is! String) {
+        value['createdAt'] is! String ||
+        (value['companyType'] != null && value['companyType'] is! String)) {
       throw const ApiException(502, 'La respuesta de empresas no es valida');
     }
 
@@ -59,6 +66,9 @@ class Company {
       contactEmail: optionalString('contactEmail'),
       contactPhone: optionalString('contactPhone'),
       address: optionalString('address'),
+      companyType: value['companyType'] as String? ?? 'AUDITEE',
+      primaryColor: optionalString('primaryColor'),
+      accentColor: optionalString('accentColor'),
     );
   }
 }

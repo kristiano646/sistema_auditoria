@@ -19,7 +19,15 @@ import type {
 // ---------------------------------------------------------------------------
 
 const auditRelations = {
-  company: { select: { id: true, name: true } },
+  company: { select: { id: true, name: true, address: true } },
+  auditorCompany: {
+    select: {
+      id: true,
+      name: true,
+      primaryColor: true,
+      accentColor: true,
+    },
+  },
   standard: { select: { id: true, code: true, name: true, version: true } },
   processes: {
     include: {
@@ -89,7 +97,15 @@ export async function getAudit(tenantId: string, id: string) {
   const audit = await getDatabase().audit.findFirst({
     where: { id, tenantId, archivedAt: null },
     include: {
-      company: { select: { id: true, name: true } },
+      company: { select: { id: true, name: true, address: true } },
+      auditorCompany: {
+        select: {
+          id: true,
+          name: true,
+          primaryColor: true,
+          accentColor: true,
+        },
+      },
       standard: { select: { id: true, code: true, name: true, version: true } },
       processes: {
         include: {
@@ -126,14 +142,30 @@ export async function getAudit(tenantId: string, id: string) {
 
 export async function createAudit(tenantId: string, input: CreateAuditInput) {
   const database = getDatabase();
-  const [company, standard] = await Promise.all([
+  const [company, standard, auditorCompany] = await Promise.all([
     database.company.findFirst({
-      where: { id: input.companyId, tenantId, archivedAt: null, isActive: true },
+      where: {
+        id: input.companyId,
+        tenantId,
+        companyType: "AUDITEE",
+        archivedAt: null,
+        isActive: true,
+      },
       select: { id: true },
     }),
     database.isoStandard.findFirst({
       where: { id: input.standardId, tenantId, archivedAt: null, isActive: true },
       select: { id: true, pdfObjectKey: true },
+    }),
+    database.company.findFirst({
+      where: {
+        id: input.auditorCompanyId,
+        tenantId,
+        companyType: "AUDITOR",
+        archivedAt: null,
+        isActive: true,
+      },
+      select: { id: true, name: true },
     }),
   ]);
   if (!company) {
@@ -149,6 +181,13 @@ export async function createAudit(tenantId: string, input: CreateAuditInput) {
       "Sube el PDF de la norma antes de crear una auditoría",
     );
   }
+  if (!auditorCompany) {
+    throw new HttpError(
+      404,
+      "AUDITOR_COMPANY_NOT_FOUND",
+      "Selecciona una empresa auditora activa",
+    );
+  }
 
   // Validación opcional de fecha futura (descomenta si la necesitas):
   // if (input.scheduledAt && new Date(input.scheduledAt) <= new Date()) {
@@ -160,14 +199,15 @@ export async function createAudit(tenantId: string, input: CreateAuditInput) {
   // }
 
   if (input.processIds.length > 0) {
+    const processWhere: Prisma.ProcessWhereInput = {
+      id: { in: input.processIds },
+      tenantId,
+      companyId: input.companyId,
+      archivedAt: null,
+      status: "ACTIVE",
+    };
     const processCount = await database.process.count({
-      where: {
-        id: { in: input.processIds },
-        tenantId,
-        companyId: input.companyId,
-        archivedAt: null,
-        status: "ACTIVE",
-      },
+      where: processWhere,
     });
     if (processCount !== input.processIds.length) {
       throw new HttpError(
@@ -178,31 +218,35 @@ export async function createAudit(tenantId: string, input: CreateAuditInput) {
     }
   }
 
-  const templates = input.processIds.length === 0
-    ? []
-    : await database.auditQuestionTemplate.findMany({
-        where: {
-          tenantId,
-          companyId: input.companyId,
-          standardId: input.standardId,
-          processId: { in: input.processIds },
-        },
-        select: {
-          prompt: true,
-          processId: true,
-          clauseId: true,
-          process: { select: { department: true } },
-        },
-      });
+  const templateWhere: Prisma.AuditQuestionTemplateWhereInput = {
+    tenantId,
+    companyId: input.companyId,
+    standardId: input.standardId,
+    processId: { in: input.processIds },
+  };
+  const templates =
+    input.processIds.length === 0
+      ? []
+      : await database.auditQuestionTemplate.findMany({
+          where: templateWhere,
+          select: {
+            id: true,
+            prompt: true,
+            processId: true,
+            clauseId: true,
+            process: { select: { department: true } },
+          },
+        });
 
   const audit = await database.$transaction(async (transaction) => {
     const created = await transaction.audit.create({
       data: {
         tenantId,
         companyId: input.companyId,
+        auditorCompanyId: auditorCompany.id,
         standardId: input.standardId,
         name: input.name,
-        auditorCompanyName: input.auditorCompanyName,
+        auditorCompanyName: auditorCompany.name,
         scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : null,
       },
       select: { id: true },
@@ -219,6 +263,7 @@ export async function createAudit(tenantId: string, input: CreateAuditInput) {
       await transaction.auditItem.createMany({
         data: templates.map((template) => ({
           auditId: created.id,
+          questionTemplateId: template.id,
           processId: template.processId,
           department: template.process.department,
           prompt: template.prompt,
@@ -293,7 +338,7 @@ export async function addAuditProcess(
       standardId: audit.standardId,
       processId: process.id,
     },
-    select: { prompt: true, clauseId: true },
+    select: { id: true, prompt: true, clauseId: true },
   });
   await database.$transaction(async (transaction) => {
     await transaction.auditProcess.create({
@@ -303,6 +348,7 @@ export async function addAuditProcess(
       await transaction.auditItem.createMany({
         data: templates.map((template) => ({
           auditId,
+          questionTemplateId: template.id,
           processId: process.id,
           department: process.department,
           prompt: template.prompt,
@@ -364,6 +410,49 @@ export async function updateAudit(
           "INVALID_AUDIT_STATUS_TRANSITION",
           "La auditoría debe avanzar por ejecución, análisis final y cierre",
         );
+      }
+
+      if (currentAudit.status === "IN_PROGRESS" && input.status === "IN_REVIEW") {
+        const [itemCount, incompleteCount] = await Promise.all([
+          database.auditItem.count({ where: { auditId: id } }),
+          database.auditItem.count({
+            where: {
+              auditId: id,
+              OR: [
+                { response: null },
+                { response: "" },
+                { selectedClauseId: null },
+              ],
+            },
+          }),
+        ]);
+        if (itemCount === 0) {
+          throw new HttpError(
+            409,
+            "AUDIT_ITEMS_REQUIRED",
+            "Agrega al menos un punto de auditoría antes de habilitar los resultados",
+          );
+        }
+        if (incompleteCount > 0) {
+          throw new HttpError(
+            409,
+            "AUDIT_ITEMS_INCOMPLETE",
+            "Registra una opinión y vincula una cláusula ISO en cada punto antes de habilitar los resultados",
+          );
+        }
+      }
+
+      if (currentAudit.status === "IN_REVIEW" && input.status === "COMPLETED") {
+        const pendingCount = await database.auditItem.count({
+          where: { auditId: id, status: "PENDING" },
+        });
+        if (pendingCount > 0) {
+          throw new HttpError(
+            409,
+            "AUDIT_ITEMS_INCOMPLETE",
+            "Clasifica todos los puntos de auditoría antes de cerrar la auditoría",
+          );
+        }
       }
     }
     data.status = input.status;
@@ -535,12 +624,23 @@ export async function updateAuditItem(
     );
   }
 
+  if (
+    input.selectedClauseId !== undefined &&
+    audit.status !== "DRAFT" &&
+    audit.status !== "IN_PROGRESS"
+  ) {
+    throw new HttpError(
+      409,
+      "AUDIT_CLAUSE_NOT_EDITABLE",
+      "Las cláusulas solo se pueden cambiar en borrador o durante la ejecución",
+    );
+  }
+
   // Contenido editable de la pregunta: solo en IN_PROGRESS
   const hasEditableContent =
     input.prompt !== undefined ||
     input.processId !== undefined ||
     input.department !== undefined ||
-    input.selectedClauseId !== undefined ||
     input.response !== undefined ||
     input.notes !== undefined;
   if (hasEditableContent && audit.status !== "IN_PROGRESS") {
@@ -614,21 +714,66 @@ export async function updateAuditItem(
     data.department = input.department;
   }
 
-  const result = await database.auditItem.updateMany({
-    where: {
-      id: itemId,
-      auditId,
-      audit: { tenantId, archivedAt: null },
-    },
-    data,
-  });
-  if (result.count === 0) {
-    throw new HttpError(404, "AUDIT_ITEM_NOT_FOUND", "No se encontró el punto de auditoría");
-  }
+  const { item } = await database.$transaction(async (transaction) => {
+    const existingItem = await transaction.auditItem.findFirst({
+      where: {
+        id: itemId,
+        auditId,
+        audit: { tenantId, archivedAt: null },
+      },
+      select: { questionTemplateId: true },
+    });
+    if (!existingItem) {
+      throw new HttpError(
+        404,
+        "AUDIT_ITEM_NOT_FOUND",
+        "No se encontró el punto de auditoría",
+      );
+    }
 
-  const item = await database.auditItem.findFirstOrThrow({
-    where: { id: itemId, auditId },
-    include: auditItemRelations,
+    const result = await transaction.auditItem.updateMany({
+      where: {
+        id: itemId,
+        auditId,
+        audit: { tenantId, archivedAt: null },
+      },
+      data,
+    });
+    if (result.count === 0) {
+      throw new HttpError(
+        404,
+        "AUDIT_ITEM_NOT_FOUND",
+        "No se encontró el punto de auditoría",
+      );
+    }
+
+    if (
+      input.selectedClauseId !== undefined &&
+      audit.status === "DRAFT" &&
+      existingItem.questionTemplateId
+    ) {
+      const templateId = existingItem.questionTemplateId;
+      const templateUpdate = await transaction.auditQuestionTemplate.updateMany({
+        where: { id: templateId, tenantId },
+        data: { clauseId: input.selectedClauseId },
+      });
+      if (templateUpdate.count > 0) {
+        await transaction.auditItem.updateMany({
+          where: {
+            questionTemplateId: templateId,
+            audit: { tenantId, archivedAt: null, status: "DRAFT" },
+          },
+          data: { selectedClauseId: input.selectedClauseId },
+        });
+      }
+    }
+
+    return {
+      item: await transaction.auditItem.findFirstOrThrow({
+        where: { id: itemId, auditId },
+        include: auditItemRelations,
+      }),
+    };
   });
   return { item, suggestions };
 }
@@ -925,10 +1070,31 @@ export async function updateAuditQuestionTemplate(
   const data: Prisma.AuditQuestionTemplateUncheckedUpdateManyInput = {};
   if (input.prompt !== undefined) data.prompt = input.prompt;
   if (input.clauseId !== undefined) data.clauseId = input.clauseId;
-  await database.auditQuestionTemplate.updateMany({ where: { id, tenantId }, data });
-  return database.auditQuestionTemplate.findFirstOrThrow({
-    where: { id, tenantId },
-    include: auditQuestionTemplateRelations,
+  return database.$transaction(async (transaction) => {
+    const result = await transaction.auditQuestionTemplate.updateMany({
+      where: { id, tenantId },
+      data,
+    });
+    if (result.count === 0) {
+      throw new HttpError(
+        404,
+        "AUDIT_QUESTION_TEMPLATE_NOT_FOUND",
+        "No se encontró la pregunta preparada",
+      );
+    }
+    if (input.clauseId !== undefined) {
+      await transaction.auditItem.updateMany({
+        where: {
+          questionTemplateId: id,
+          audit: { tenantId, archivedAt: null, status: "DRAFT" },
+        },
+        data: { selectedClauseId: input.clauseId },
+      });
+    }
+    return transaction.auditQuestionTemplate.findFirstOrThrow({
+      where: { id, tenantId },
+      include: auditQuestionTemplateRelations,
+    });
   });
 }
 

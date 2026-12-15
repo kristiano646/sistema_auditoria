@@ -51,7 +51,9 @@ class _PreAuditPageState extends State<PreAuditPage> {
     });
     try {
       final companies = (await widget.companyService.list())
-          .where((company) => company.isActive)
+          .where(
+            (company) => company.companyType == 'AUDITEE' && company.isActive,
+          )
           .toList(growable: false);
       final standards = (await widget.standardsService.list())
           .where(
@@ -154,6 +156,7 @@ class _PreAuditPageState extends State<PreAuditPage> {
       builder: (_) => _PreAuditQuestionDialog(
         processes: _processes,
         clauses: _clauses,
+        onShowClause: _showClauseDetails,
         template: template,
       ),
     );
@@ -184,6 +187,47 @@ class _PreAuditPageState extends State<PreAuditPage> {
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _showClauseDetails(IsoClauseSummary clause) async {
+    final standardId = _standardId;
+    if (standardId == null) return;
+    try {
+      final detail = await widget.standardsService.getClause(
+        standardId,
+        clause.id,
+      );
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: Text('${detail.code} · ${detail.title}'),
+          content: SizedBox(width: 600, child: SelectableText(detail.content)),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cerrar'),
+            ),
+          ],
+        ),
+      );
+    } on ApiException catch (error) {
+      if (mounted) _showMessage(error.message, isError: true);
+    } on Exception catch (error, stackTrace) {
+      developer.log(
+        'No se pudo consultar el contenido de la cláusula',
+        name: 'KrisSoft.PreAudit',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showMessage(
+          'No se pudo cargar el contenido de la cláusula.',
+          isError: true,
+        );
+      }
     }
   }
 
@@ -430,11 +474,13 @@ class _PreAuditQuestionDialog extends StatefulWidget {
   const _PreAuditQuestionDialog({
     required this.processes,
     required this.clauses,
+    required this.onShowClause,
     this.template,
   });
 
   final List<ProcessRecord> processes;
   final List<IsoClauseSummary> clauses;
+  final Future<void> Function(IsoClauseSummary clause) onShowClause;
   final AuditQuestionTemplate? template;
 
   @override
@@ -461,6 +507,9 @@ class _PreAuditQuestionDialogState extends State<_PreAuditQuestionDialog> {
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.template != null;
+    final selectedClause = widget.clauses
+        .where((clause) => clause.id == _clauseId)
+        .firstOrNull;
     return AlertDialog(
       scrollable: true,
       title: Text(
@@ -493,25 +542,39 @@ class _PreAuditQuestionDialogState extends State<_PreAuditQuestionDialog> {
                 validator: (value) =>
                     value == null ? 'Selecciona un proceso' : null,
               ),
-              DropdownButtonFormField<String>(
-                initialValue: _clauseId,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Cláusula / ítem de la norma *',
-                ),
-                items: [
-                  for (final clause in widget.clauses)
-                    DropdownMenuItem(
-                      value: clause.id,
-                      child: Text(
-                        '${clause.code} · ${clause.title}',
-                        overflow: TextOverflow.ellipsis,
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _clauseId,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Cláusula / ítem de la norma *',
                       ),
+                      items: [
+                        for (final clause in widget.clauses)
+                          DropdownMenuItem(
+                            value: clause.id,
+                            child: Text(
+                              '${clause.code} · ${clause.title}',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) => setState(() => _clauseId = value),
+                      validator: (value) => value == null
+                          ? 'Vincula una cláusula de la norma'
+                          : null,
                     ),
+                  ),
+                  IconButton(
+                    tooltip: 'Ver contenido de la cláusula',
+                    onPressed: selectedClause == null
+                        ? null
+                        : () => widget.onShowClause(selectedClause),
+                    icon: const Icon(Icons.help_outline_rounded),
+                  ),
                 ],
-                onChanged: (value) => setState(() => _clauseId = value),
-                validator: (value) =>
-                    value == null ? 'Vincula una cláusula de la norma' : null,
               ),
               TextFormField(
                 controller: _prompt,

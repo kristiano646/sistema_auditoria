@@ -20,8 +20,16 @@ function throwOnDuplicateTaxId(error: unknown): never {
   throw error;
 }
 
-export async function listCompanies(tenantId: string, search?: string) {
-  const where: Prisma.CompanyWhereInput = { tenantId, archivedAt: null };
+export async function listCompanies(
+  tenantId: string,
+  search?: string,
+  companyType?: "AUDITEE" | "AUDITOR",
+) {
+  const where: Prisma.CompanyWhereInput = {
+    tenantId,
+    archivedAt: null,
+    ...(companyType ? { companyType } : {}),
+  };
   if (search) {
     where.OR = [
       { name: { contains: search, mode: "insensitive" } },
@@ -40,7 +48,12 @@ export async function listCompanies(tenantId: string, search?: string) {
 export async function createCompany(tenantId: string, input: CreateCompanyInput) {
   try {
     return await getDatabase().company.create({
-      data: { ...input, tenantId },
+      data: {
+        ...input,
+        primaryColor: input.primaryColor ?? null,
+        accentColor: input.accentColor ?? null,
+        tenantId,
+      },
     });
   } catch (error) {
     throwOnDuplicateTaxId(error);
@@ -63,6 +76,9 @@ export async function updateCompany(
     if (input.contactPhone !== undefined) data.contactPhone = input.contactPhone;
     if (input.address !== undefined) data.address = input.address;
     if (input.isActive !== undefined) data.isActive = input.isActive;
+    if (input.companyType !== undefined) data.companyType = input.companyType;
+    if (input.primaryColor !== undefined) data.primaryColor = input.primaryColor;
+    if (input.accentColor !== undefined) data.accentColor = input.accentColor;
 
     const result = await database.company.updateMany({
       where: { id, tenantId, archivedAt: null },

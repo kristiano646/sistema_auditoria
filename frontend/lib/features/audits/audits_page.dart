@@ -1,4 +1,5 @@
 import 'dart:developer' as developer;
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +7,7 @@ import '../../app/theme/app_theme.dart';
 import '../../core/services/api_client.dart';
 import '../../core/services/audit_service.dart';
 import '../../core/services/audit_report_service.dart';
+import '../../core/services/company_document_service.dart';
 import '../../core/services/company_service.dart';
 import '../../core/services/file_download.dart';
 import '../../core/services/process_service.dart';
@@ -16,6 +18,7 @@ class AuditsPage extends StatefulWidget {
     required this.auditService,
     required this.companyService,
     required this.standardsService,
+    this.companyDocumentService,
     this.processService,
     super.key,
   });
@@ -23,6 +26,7 @@ class AuditsPage extends StatefulWidget {
   final AuditService auditService;
   final CompanyService companyService;
   final StandardsService standardsService;
+  final CompanyDocumentService? companyDocumentService;
   final ProcessService? processService;
 
   @override
@@ -152,11 +156,18 @@ class _AuditsPageState extends State<AuditsPage> {
   Future<void> _createAudit() async {
     try {
       final companies = (await widget.companyService.list())
-          .where((company) => company.isActive)
+          .where(
+            (company) => company.companyType == 'AUDITEE' && company.isActive,
+          )
           .toList(growable: false);
       final standards = (await widget.standardsService.list())
           .where(
             (standard) => standard.isActive && standard.pdfFileName != null,
+          )
+          .toList(growable: false);
+      final auditorCompanies = (await widget.companyService.list())
+          .where(
+            (company) => company.companyType == 'AUDITOR' && company.isActive,
           )
           .toList(growable: false);
 
@@ -172,12 +183,20 @@ class _AuditsPageState extends State<AuditsPage> {
         );
         return;
       }
+      if (auditorCompanies.isEmpty) {
+        _showMessage(
+          'Primero registra una empresa auditora en “Empresa auditora”.',
+          isError: true,
+        );
+        return;
+      }
 
       final data = await showDialog<Map<String, Object?>>(
         context: context,
         builder: (_) => _CreateAuditDialog(
           companies: companies,
           standards: standards,
+          auditorCompanies: auditorCompanies,
           processService: widget.processService,
         ),
       );
@@ -312,9 +331,8 @@ class _AuditsPageState extends State<AuditsPage> {
       }
       final processId = await showDialog<String>(
         context: context,
-        builder: (context) => _ProcessPickerDialog(
-          processes: availableProcesses,
-        ),
+        builder: (context) =>
+            _ProcessPickerDialog(processes: availableProcesses),
       );
       if (processId == null || !mounted) return;
       final updatedAudit = await widget.auditService.addProcess(
@@ -393,10 +411,7 @@ class _AuditsPageState extends State<AuditsPage> {
         stackTrace: stackTrace,
       );
       if (!mounted) return;
-      _showMessage(
-        'No se pudo guardar el punto de auditoría.',
-        isError: true,
-      );
+      _showMessage('No se pudo guardar el punto de auditoría.', isError: true);
     }
   }
 
@@ -459,26 +474,46 @@ class _AuditsPageState extends State<AuditsPage> {
   }
 
   Future<void> _chooseClause(AuditItem item) async {
-    if (!_requireInProgress()) return;
-    final audit = _selectedAudit!;
-    try {
-      final suggestions = await widget.auditService.suggestions(
-        audit.id,
-        item.id,
-      );
-      if (!mounted) return;
-      if (suggestions.isEmpty) {
-        _showMessage(
-          'No se encontraron cláusulas relacionadas.',
-          isError: true,
-        );
-        return;
-      }
+    final audit = _selectedAudit;
+    if (audit == null ||
+        (audit.status != 'DRAFT' && audit.status != 'IN_PROGRESS')) {
+      return;
+    }
 
-      final clauseId = await showDialog<String>(
-        context: context,
-        builder: (_) => _ClauseSuggestionsDialog(suggestions: suggestions),
-      );
+    try {
+      final String? clauseId;
+      if (audit.status == 'DRAFT') {
+        final clauses = await widget.standardsService.clauses(audit.standardId);
+        if (!mounted) return;
+        if (clauses.isEmpty) {
+          _showMessage(
+            'La norma no tiene cláusulas disponibles.',
+            isError: true,
+          );
+          return;
+        }
+        clauseId = await showDialog<String>(
+          context: context,
+          builder: (_) => _AuditDraftClausePickerDialog(clauses: clauses),
+        );
+      } else {
+        final suggestions = await widget.auditService.suggestions(
+          audit.id,
+          item.id,
+        );
+        if (!mounted) return;
+        if (suggestions.isEmpty) {
+          _showMessage(
+            'No se encontraron cláusulas relacionadas.',
+            isError: true,
+          );
+          return;
+        }
+        clauseId = await showDialog<String>(
+          context: context,
+          builder: (_) => _ClauseSuggestionsDialog(suggestions: suggestions),
+        );
+      }
       if (clauseId == null || !mounted) return;
 
       await widget.auditService.updateItem(audit.id, item.id, {
@@ -490,13 +525,16 @@ class _AuditsPageState extends State<AuditsPage> {
       _showMessage(error.message, isError: true);
     } on Exception catch (error, stackTrace) {
       developer.log(
-        'No se pudieron buscar cláusulas para la auditoría',
+        'No se pudo actualizar la cláusula de auditoría',
         name: 'KrisSoft.Audits',
         error: error,
         stackTrace: stackTrace,
       );
       if (!mounted) return;
-      _showMessage('No se pudieron cargar las sugerencias.', isError: true);
+      _showMessage(
+        'No se pudo actualizar la cláusula de auditoría.',
+        isError: true,
+      );
     }
   }
 
@@ -554,10 +592,7 @@ class _AuditsPageState extends State<AuditsPage> {
         stackTrace: stackTrace,
       );
       if (!mounted) return;
-      _showMessage(
-        'No se pudo eliminar el punto de auditoría.',
-        isError: true,
-      );
+      _showMessage('No se pudo eliminar el punto de auditoría.', isError: true);
     }
   }
 
@@ -672,45 +707,60 @@ class _AuditsPageState extends State<AuditsPage> {
     AuditRecord audit, {
     required bool asPdf,
   }) async {
-    final auditorCompanyName = await showDialog<String>(
-      context: context,
-      builder: (_) => _AuditReportCompanyDialog(
-        initialCompanyName: audit.auditorCompanyName,
-      ),
-    );
-    if (auditorCompanyName == null || !mounted) return;
-
     try {
-      final updatedAudit = await widget.auditService.update(audit.id, {
-        'auditorCompanyName': auditorCompanyName,
-      });
+      if (audit.status != 'COMPLETED') {
+        _showMessage(
+          'El informe final requiere una auditoría cerrada.',
+          isError: true,
+        );
+        return;
+      }
+      final auditorCompanyName = audit.auditorCompanyName ?? 'Empresa auditora';
+      final auditorCompany = audit.auditorCompanyId == null
+          ? null
+          : (await widget.companyService.list())
+                .where((company) => company.companyType == 'AUDITOR')
+                .where((company) => company.id == audit.auditorCompanyId)
+                .firstOrNull;
+      Uint8List? logoBytes;
+      final documentService = widget.companyDocumentService;
+      if (auditorCompany != null && documentService != null) {
+        final documents = await documentService.list(auditorCompany.id);
+        final logo = documents.where((document) {
+          final type = document.contentType.toLowerCase();
+          return document.category.toLowerCase() == 'logo' &&
+              (type == 'image/png' || type == 'image/jpeg');
+        }).firstOrNull;
+        if (logo != null) {
+          logoBytes = Uint8List.fromList(
+            (await documentService.download(
+              companyId: auditorCompany.id,
+              document: logo,
+            )).bytes,
+          );
+        }
+      }
       final reportService = const AuditReportService();
       final bytes = asPdf
           ? await reportService.createPdf(
-              updatedAudit,
+              audit,
               auditorCompanyName: auditorCompanyName,
+              primaryColor: auditorCompany?.primaryColor,
+              accentColor: auditorCompany?.accentColor,
+              logoBytes: logoBytes,
             )
           : reportService.createDocx(
-              updatedAudit,
+              audit,
               auditorCompanyName: auditorCompanyName,
             );
       final extension = asPdf ? 'pdf' : 'docx';
       final fileName = '${_safeFileName(audit.name)}-informe.$extension';
       await downloadFile(
         name: fileName,
-        contentType: asPdf
-            ? 'application/pdf'
-            : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        contentType: asPdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         bytes: bytes,
       );
       if (!mounted) return;
-      setState(() {
-        _selectedAudit = updatedAudit;
-        _audits = [
-          for (final existing in _audits)
-            if (existing.id == updatedAudit.id) updatedAudit else existing,
-        ];
-      });
       _showMessage('Informe $extension generado para $auditorCompanyName.');
     } on ApiException catch (error) {
       if (!mounted) return;
@@ -975,15 +1025,12 @@ class _AuditsPageState extends State<AuditsPage> {
           if (tabNames.length > 1)
             TabBar(
               isScrollable: true,
-              tabs: [
-                for (final tabName in tabNames) Tab(text: tabName),
-              ],
+              tabs: [for (final tabName in tabNames) Tab(text: tabName)],
             ),
           Expanded(
             child: Column(
               children: [
-                if (!canEditQuestions)
-                  _ReadOnlyBanner(status: audit.status),
+                if (!canEditQuestions) _ReadOnlyBanner(status: audit.status),
                 Expanded(
                   child: TabBarView(
                     key: ValueKey(
@@ -1016,52 +1063,54 @@ class _AuditsPageState extends State<AuditsPage> {
   }
 
   Widget _buildAuditItemsList(
-  List<AuditItem> items,
-  AuditRecord audit, {
-  required String keyPrefix,
-}) {
-  if (items.isEmpty) return const _AuditItemsEmptyState();
+    List<AuditItem> items,
+    AuditRecord audit, {
+    required String keyPrefix,
+  }) {
+    if (items.isEmpty) return const _AuditItemsEmptyState();
 
-  final canEditOpinion = audit.status == 'IN_PROGRESS';
-  final canClassify = audit.status == 'IN_REVIEW';
+    final canEditOpinion = audit.status == 'IN_PROGRESS';
+    final canClassify = audit.status == 'IN_REVIEW';
 
-  // Mapa: itemId -> hallazgo asociado
-  final findingsByItem = <String, AuditFinding>{};
-  for (final f in audit.findings) {
-    if (f.itemId != null) findingsByItem[f.itemId!] = f;
+    // Mapa: itemId -> hallazgo asociado
+    final findingsByItem = <String, AuditFinding>{};
+    for (final f in audit.findings) {
+      if (f.itemId != null) findingsByItem[f.itemId!] = f;
+    }
+
+    return ListView.separated(
+      key: ValueKey('items-list-$keyPrefix-${audit.id}'),
+      padding: const EdgeInsets.fromLTRB(28, 14, 28, 32),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final item = items[index];
+        final finding = findingsByItem[item.id];
+        return _AuditItemCard(
+          key: ValueKey(
+            'item-${item.id}-${audit.status}-${finding?.id ?? 'none'}',
+          ),
+          item: item,
+          finding: finding, // ← nuevo
+          canEdit: canEditOpinion,
+          canChooseClause:
+              audit.status == 'DRAFT' || audit.status == 'IN_PROGRESS',
+          canClassify: canClassify,
+          onEdit: () => _editAuditItem(item: item),
+          onChooseClause: () => _chooseClause(item),
+          onShowClause: () => _showClauseInfo(item),
+          onSaveOpinion: (response, notes) =>
+              _saveItemOpinion(item, response: response, notes: notes),
+          onClassify: (status) => _classifyItem(item, status),
+          onDelete: () => _deleteAuditItem(item),
+          onFinding: () => finding == null
+              ? _editAuditFinding(item: item)
+              : _editAuditFinding(item: item, finding: finding), // ← nuevo
+        );
+      },
+    );
   }
 
-  return ListView.separated(
-    key: ValueKey('items-list-$keyPrefix-${audit.id}'),
-    padding: const EdgeInsets.fromLTRB(28, 14, 28, 32),
-    itemCount: items.length,
-    separatorBuilder: (_, _) => const SizedBox(height: 12),
-    itemBuilder: (context, index) {
-      final item = items[index];
-      final finding = findingsByItem[item.id];
-      return _AuditItemCard(
-        key: ValueKey('item-${item.id}-${audit.status}-${finding?.id ?? 'none'}'),
-        item: item,
-        finding: finding, // ← nuevo
-        canEdit: canEditOpinion,
-        canClassify: canClassify,
-        onEdit: () => _editAuditItem(item: item),
-        onChooseClause: () => _chooseClause(item),
-        onShowClause: () => _showClauseInfo(item),
-        onSaveOpinion: (response, notes) => _saveItemOpinion(
-          item,
-          response: response,
-          notes: notes,
-        ),
-        onClassify: (status) => _classifyItem(item, status),
-        onDelete: () => _deleteAuditItem(item),
-        onFinding: () => finding == null
-            ? _editAuditFinding(item: item)
-            : _editAuditFinding(item: item, finding: finding), // ← nuevo
-      );
-    },
-  );
-}
   Widget _buildAuditFindingsList(AuditRecord audit) {
     final itemsById = {for (final item in audit.items) item.id: item};
     final canReview = audit.status == 'IN_REVIEW';
@@ -1332,14 +1381,10 @@ class _ReadOnlyBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final message = switch (status) {
-      'IN_REVIEW' =>
-        'Las opiniones y notas están en solo lectura. Clasifica cada pregunta y documenta hallazgos.',
-      'COMPLETED' =>
-        'Auditoría completada. Todo está en solo lectura; puedes exportar el informe.',
-      'DRAFT' =>
-        'La auditoría está en borrador. Avanza a “En progreso” para ejecutar las verificaciones.',
-      _ =>
-        'Las preguntas estarán disponibles cuando inicies la ejecución.',
+      'IN_REVIEW' => 'Las opiniones y notas están en solo lectura. Clasifica cada pregunta y documenta hallazgos.',
+      'COMPLETED' => 'Auditoría completada. Todo está en solo lectura; puedes exportar el informe.',
+      'DRAFT' => 'La auditoría está en borrador. Avanza a “En progreso” para ejecutar las verificaciones.',
+      _ => 'Las preguntas estarán disponibles cuando inicies la ejecución.',
     };
     return Container(
       width: double.infinity,
@@ -1521,6 +1566,7 @@ class _AuditItemCard extends StatefulWidget {
   const _AuditItemCard({
     required this.item,
     required this.canEdit,
+    required this.canChooseClause,
     required this.canClassify,
     required this.onEdit,
     required this.onChooseClause,
@@ -1535,6 +1581,7 @@ class _AuditItemCard extends StatefulWidget {
   final AuditFinding? finding; // ← nuevo
   final AuditItem item;
   final bool canEdit;
+  final bool canChooseClause;
   final bool canClassify;
   final VoidCallback onEdit;
   final VoidCallback onChooseClause;
@@ -1691,23 +1738,34 @@ class _AuditItemCardState extends State<_AuditItemCard> {
                     label: const Text('Sin cláusula'),
                     onPressed: widget.onShowClause,
                   ),
-                if (item.response?.trim().isNotEmpty == true)
-                const Chip(
-                  avatar: Icon(Icons.chat_bubble_outline, size: 16),
-                  label: Text('Con opinión'),
-                  visualDensity: VisualDensity.compact,
-                ),
-              if (widget.finding != null)
-                Chip(
-                  avatar: const Icon(
-                    Icons.assignment_turned_in_outlined,
-                    size: 16,
+                if (widget.canChooseClause && !widget.canEdit)
+                  TextButton.icon(
+                    key: ValueKey('change-clause-${item.id}'),
+                    onPressed: widget.onChooseClause,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: Text(
+                      item.selectedClause == null
+                          ? 'Elegir cláusula'
+                          : 'Cambiar cláusula',
+                    ),
                   ),
-                  label: Text('Hallazgo ${widget.finding!.reference}'),
-                  backgroundColor:
-                      theme.colorScheme.primaryContainer.withOpacity(0.6),
-                  visualDensity: VisualDensity.compact,
-                ),
+                if (item.response?.trim().isNotEmpty == true)
+                  const Chip(
+                    avatar: Icon(Icons.chat_bubble_outline, size: 16),
+                    label: Text('Con opinión'),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                if (widget.finding != null)
+                  Chip(
+                    avatar: const Icon(
+                      Icons.assignment_turned_in_outlined,
+                      size: 16,
+                    ),
+                    label: Text('Hallazgo ${widget.finding!.reference}'),
+                    backgroundColor: theme.colorScheme.primaryContainer
+                        .withOpacity(0.6),
+                    visualDensity: VisualDensity.compact,
+                  ),
               ],
             ),
           ),
@@ -1944,26 +2002,26 @@ class _AuditItemCardState extends State<_AuditItemCard> {
               ),
             ),
           ],
-           if (!isInProgress &&
-            canClassify &&
-            item.status != 'PENDING' &&
-            item.status != 'NOT_APPLICABLE')
-          Padding(
-            padding: const EdgeInsets.only(top: 12),
-            child: widget.finding == null
-                ? FilledButton.icon(
-                    onPressed: widget.onFinding,
-                    icon: const Icon(Icons.assignment_outlined),
-                    label: const Text('Documentar hallazgo'),
-                  )
-                : OutlinedButton.icon(
-                    onPressed: widget.onFinding,
-                    icon: const Icon(Icons.assignment_outlined),
-                    label: Text(
-                      'Editar hallazgo ${widget.finding!.reference}',
+          if (!isInProgress &&
+              canClassify &&
+              item.status != 'PENDING' &&
+              item.status != 'NOT_APPLICABLE')
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: widget.finding == null
+                  ? FilledButton.icon(
+                      onPressed: widget.onFinding,
+                      icon: const Icon(Icons.assignment_outlined),
+                      label: const Text('Documentar hallazgo'),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed: widget.onFinding,
+                      icon: const Icon(Icons.assignment_outlined),
+                      label: Text(
+                        'Editar hallazgo ${widget.finding!.reference}',
+                      ),
                     ),
-                  ),
-          ),
+            ),
         ],
       ),
     );
@@ -2120,9 +2178,7 @@ class _ClassifyOption extends StatelessWidget {
                 ),
               ),
               Text(
-                tooltip.length > 12
-                    ? '${tooltip.substring(0, 10)}…'
-                    : tooltip,
+                tooltip.length > 12 ? '${tooltip.substring(0, 10)}…' : tooltip,
                 style: theme.textTheme.labelSmall?.copyWith(
                   color: selected ? color : theme.colorScheme.onSurfaceVariant,
                   fontSize: 9,
@@ -2144,11 +2200,13 @@ class _CreateAuditDialog extends StatefulWidget {
   const _CreateAuditDialog({
     required this.companies,
     required this.standards,
+    required this.auditorCompanies,
     this.processService,
   });
 
   final List<Company> companies;
   final List<IsoStandard> standards;
+  final List<Company> auditorCompanies;
   final ProcessService? processService;
 
   @override
@@ -2158,10 +2216,9 @@ class _CreateAuditDialog extends StatefulWidget {
 class _CreateAuditDialogState extends State<_CreateAuditDialog> {
   final _formKey = GlobalKey<FormState>();
   final _name = TextEditingController();
-  final _otherAuditorCompany = TextEditingController();
   late String _companyId = widget.companies.first.id;
   late String _standardId = widget.standards.first.id;
-  String _auditorCompanyName = 'BCCOMPLY';
+  late String _auditorCompanyId = widget.auditorCompanies.first.id;
   List<ProcessRecord> _processes = const [];
   final Set<String> _selectedProcessIds = {};
   bool _isLoadingProcesses = false;
@@ -2175,7 +2232,6 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
   @override
   void dispose() {
     _name.dispose();
-    _otherAuditorCompany.dispose();
     super.dispose();
   }
 
@@ -2220,15 +2276,12 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
-    final auditorCompanyName = _auditorCompanyName == 'Otra'
-        ? _otherAuditorCompany.text.trim()
-        : _auditorCompanyName;
     Navigator.of(context).pop(<String, Object?>{
       'name': _name.text.trim(),
       'companyId': _companyId,
       'standardId': _standardId,
       'processIds': _selectedProcessIds.toList(growable: false),
-      'auditorCompanyName': auditorCompanyName,
+      'auditorCompanyId': _auditorCompanyId,
     });
   }
 
@@ -2281,8 +2334,7 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         validator: (value) => (value?.trim().length ?? 0) < 2
                             ? 'Ingresa al menos 2 caracteres'
@@ -2290,7 +2342,7 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
                       ),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
-                        value: _companyId,
+                        initialValue: _companyId,
                         isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'Empresa *',
@@ -2299,8 +2351,7 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         items: [
                           for (final company in widget.companies)
@@ -2325,7 +2376,7 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                        value: _standardId,
+                        initialValue: _standardId,
                         isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'Norma ISO *',
@@ -2334,8 +2385,7 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         items: [
                           for (final standard in widget.standards)
@@ -2356,35 +2406,39 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
                       const SizedBox(height: 16),
                       const _SectionTitle(
                         icon: Icons.badge_outlined,
-                        title: 'Compañía auditora',
+                        title: 'Empresa auditora',
                       ),
                       const SizedBox(height: 12),
-                      _CompanySelector(
-                        value: _auditorCompanyName,
-                        onChanged: (value) =>
-                            setState(() => _auditorCompanyName = value),
-                      ),
-                      if (_auditorCompanyName == 'Otra') ...[
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _otherAuditorCompany,
-                          maxLength: 160,
-                          decoration: InputDecoration(
-                            labelText: 'Nombre de la compañía auditora',
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            filled: true,
-                            fillColor:
-                                theme.colorScheme.surfaceContainerHighest,
+                      DropdownButtonFormField<String>(
+                        initialValue: _auditorCompanyId,
+                        isExpanded: true,
+                        decoration: InputDecoration(
+                          labelText: 'Empresa auditora *',
+                          prefixIcon: const Icon(
+                            Icons.business_center_outlined,
                           ),
-                          validator: (value) =>
-                              _auditorCompanyName == 'Otra' &&
-                                  (value?.trim().isEmpty ?? true)
-                              ? 'Escribe el nombre'
-                              : null,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          filled: true,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
-                      ],
+                        items: [
+                          for (final company in widget.auditorCompanies)
+                            DropdownMenuItem(
+                              value: company.id,
+                              child: Text(
+                                company.name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(() => _auditorCompanyId = value);
+                          }
+                        },
+                      ),
                       const SizedBox(height: 16),
                       const _SectionTitle(
                         icon: Icons.account_tree_outlined,
@@ -2439,123 +2493,6 @@ class _CreateAuditDialogState extends State<_CreateAuditDialog> {
       ),
     );
   }
-}
-
-class _CompanySelector extends StatelessWidget {
-  const _CompanySelector({required this.value, required this.onChanged});
-
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  static const _options = <_CompanyOption>[
-    _CompanyOption(
-      value: 'BCCOMPLY',
-      label: 'BCCOMPLY',
-      description: 'Compañía auditora principal',
-      icon: Icons.verified_outlined,
-    ),
-    _CompanyOption(
-      value: 'OISEA',
-      label: 'OISEA',
-      description: 'Organismo de inspección',
-      icon: Icons.fact_check_outlined,
-    ),
-    _CompanyOption(
-      value: 'Otra',
-      label: 'Otra',
-      description: 'Especificar manualmente',
-      icon: Icons.edit_outlined,
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final option in _options)
-          InkWell(
-            onTap: () => onChanged(option.value),
-            borderRadius: BorderRadius.circular(12),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: value == option.value
-                    ? theme.colorScheme.primaryContainer
-                    : theme.colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(
-                  color: value == option.value
-                      ? theme.colorScheme.primary
-                      : theme.colorScheme.outlineVariant,
-                  width: value == option.value ? 2 : 1,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    option.icon,
-                    size: 18,
-                    color: value == option.value
-                        ? theme.colorScheme.primary
-                        : theme.colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        option.label,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: value == option.value
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onSurface,
-                        ),
-                      ),
-                      Text(
-                        option.description,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: value == option.value
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (value == option.value) ...[
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.check_circle_rounded,
-                      size: 18,
-                      color: theme.colorScheme.primary,
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _CompanyOption {
-  const _CompanyOption({
-    required this.value,
-    required this.label,
-    required this.description,
-    required this.icon,
-  });
-
-  final String value;
-  final String label;
-  final String description;
-  final IconData icon;
 }
 
 class _ProcessCheckTile extends StatelessWidget {
@@ -2898,19 +2835,16 @@ class _AuditItemDialogState extends State<_AuditItemDialog> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String?>(
-                        value: _processId,
+                        initialValue: _processId,
                         isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'Proceso',
-                          prefixIcon: const Icon(
-                            Icons.account_tree_outlined,
-                          ),
+                          prefixIcon: const Icon(Icons.account_tree_outlined),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         items: [
                           const DropdownMenuItem<String?>(
@@ -2999,14 +2933,12 @@ class _AuditItemDialogState extends State<_AuditItemDialog> {
                         maxLines: 4,
                         decoration: InputDecoration(
                           labelText: '¿Qué se va a verificar?',
-                          hintText:
-                              'Describe el control, proceso o evidencia a revisar',
+                          hintText: 'Describe el control, proceso o evidencia a revisar',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         validator: (value) => (value?.trim().length ?? 0) < 3
                             ? 'Describe el punto con al menos 3 caracteres'
@@ -3024,14 +2956,12 @@ class _AuditItemDialogState extends State<_AuditItemDialog> {
                         maxLines: 4,
                         decoration: InputDecoration(
                           labelText: 'Respuesta del auditor',
-                          hintText:
-                              'Registra la respuesta obtenida durante la auditoría',
+                          hintText: 'Registra la respuesta obtenida durante la auditoría',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -3041,14 +2971,12 @@ class _AuditItemDialogState extends State<_AuditItemDialog> {
                         maxLines: 3,
                         decoration: InputDecoration(
                           labelText: 'Evidencia / notas de ejecución',
-                          hintText:
-                              'Registra documentos, registros y hechos verificados',
+                          hintText: 'Registra documentos, registros y hechos verificados',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                       ),
                     ],
@@ -3064,8 +2992,7 @@ class _AuditItemDialogState extends State<_AuditItemDialog> {
                     'prompt': _prompt.text.trim(),
                     'processId': _processId,
                     'department':
-                        _processId == null &&
-                            _department.text.trim().isNotEmpty
+                        _processId == null && _department.text.trim().isNotEmpty
                         ? _department.text.trim()
                         : null,
                     'response': _response.text.trim().isEmpty
@@ -3171,9 +3098,7 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
   Future<void> _openRequirementHelper() async {
     final result = await showDialog<String>(
       context: context,
-      builder: (_) => _RequirementHelperDialog(
-        initialText: _requirement.text,
-      ),
+      builder: (_) => _RequirementHelperDialog(initialText: _requirement.text),
     );
     if (result != null && mounted) {
       setState(() => _requirement.text = result);
@@ -3240,7 +3165,7 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String?>(
-                        value: _itemId,
+                        initialValue: _itemId,
                         isExpanded: true,
                         decoration: InputDecoration(
                           labelText: 'Pregunta relacionada (opcional)',
@@ -3248,8 +3173,7 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         items: [
                           const DropdownMenuItem<String?>(
@@ -3270,9 +3194,11 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                             'Sin pregunta',
                             overflow: TextOverflow.ellipsis,
                           ),
-                          for (var index = 0;
-                              index < widget.items.length;
-                              index++)
+                          for (
+                            var index = 0;
+                            index < widget.items.length;
+                            index++
+                          )
                             Text(
                               'Pregunta ${index + 1}',
                               overflow: TextOverflow.ellipsis,
@@ -3288,35 +3214,37 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                         ),
                       ],
                       if (selectedClause != null) ...[
-  const SizedBox(height: 12),
-  _LinkedClauseSelector(
-    clause: selectedClause,
-    confirmed: selectedItem?.selectedClause != null,
-   onUse: () {
-  final content = '${selectedClause.code} · ${selectedClause.title}\n\n${selectedClause.content}';
-  setState(() {
-    _requirement.text = content;
-    _lastAutoFilledRequirement = content;
-  });
-},
-    onView: () {
-      showDialog<void>(
-        context: context,
-        builder: (_) => _ClauseInfoDialog(
-          clause: selectedClause,
-          confirmed: selectedItem?.selectedClause != null,
-          onCopyToRequirement: () {
-            final content = '${selectedClause.code} · ${selectedClause.title}\n\n${selectedClause.content}';
-            setState(() {
-              _requirement.text = content;
-              _lastAutoFilledRequirement = content;
-            });
-          },
-        ),
-      );
-    },
-  ),
-],
+                        const SizedBox(height: 12),
+                        _LinkedClauseSelector(
+                          clause: selectedClause,
+                          confirmed: selectedItem?.selectedClause != null,
+                          onUse: () {
+                            final content =
+                                '${selectedClause.code} · ${selectedClause.title}\n\n${selectedClause.content}';
+                            setState(() {
+                              _requirement.text = content;
+                              _lastAutoFilledRequirement = content;
+                            });
+                          },
+                          onView: () {
+                            showDialog<void>(
+                              context: context,
+                              builder: (_) => _ClauseInfoDialog(
+                                clause: selectedClause,
+                                confirmed: selectedItem?.selectedClause != null,
+                                onCopyToRequirement: () {
+                                  final content =
+                                      '${selectedClause.code} · ${selectedClause.title}\n\n${selectedClause.content}';
+                                  setState(() {
+                                    _requirement.text = content;
+                                    _lastAutoFilledRequirement = content;
+                                  });
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       const _SectionTitle(
                         icon: Icons.description_outlined,
@@ -3333,8 +3261,7 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         validator: (value) => (value?.trim().length ?? 0) < 2
                             ? 'Ingresa un título'
@@ -3352,8 +3279,7 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         validator: (value) => (value?.trim().length ?? 0) < 5
                             ? 'Describe el hallazgo'
@@ -3381,8 +3307,7 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -3397,8 +3322,7 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                         validator: (value) => (value?.trim().length ?? 0) < 5
                             ? 'Registra la evidencia objetiva'
@@ -3415,15 +3339,13 @@ class _AuditFindingDialogState extends State<_AuditFindingDialog> {
                         maxLength: 6000,
                         maxLines: 3,
                         decoration: InputDecoration(
-                          labelText:
-                              'Plan de contingencia / acción correctiva',
+                          labelText: 'Plan de contingencia / acción correctiva',
                           hintText: 'Acción propuesta o correctiva',
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                         ),
                       ),
                     ],
@@ -3619,8 +3541,7 @@ class _RequirementHelperDialogState extends State<_RequirementHelperDialog> {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           filled: true,
-                          fillColor:
-                              theme.colorScheme.surfaceContainerHighest,
+                          fillColor: theme.colorScheme.surfaceContainerHighest,
                           alignLabelWithHint: true,
                         ),
                       ),
@@ -3840,8 +3761,7 @@ class _LinkedItemPreview extends StatelessWidget {
                   selectedResponse != null && selectedResponse!.isNotEmpty
                   ? FontStyle.normal
                   : FontStyle.italic,
-              color:
-                  selectedResponse != null && selectedResponse!.isNotEmpty
+              color: selectedResponse != null && selectedResponse!.isNotEmpty
                   ? theme.colorScheme.onSurface
                   : theme.colorScheme.onSurfaceVariant,
             ),
@@ -3852,106 +3772,12 @@ class _LinkedItemPreview extends StatelessWidget {
   }
 }
 
-class _AuditReportCompanyDialog extends StatefulWidget {
-  const _AuditReportCompanyDialog({this.initialCompanyName});
-
-  final String? initialCompanyName;
-
-  @override
-  State<_AuditReportCompanyDialog> createState() =>
-      _AuditReportCompanyDialogState();
-}
-
-class _AuditReportCompanyDialogState extends State<_AuditReportCompanyDialog> {
-  late final _otherCompany = TextEditingController(
-    text:
-        widget.initialCompanyName == 'BCCOMPLY' ||
-            widget.initialCompanyName == 'OISEA'
-        ? ''
-        : widget.initialCompanyName ?? '',
-  );
-  late String _company = switch (widget.initialCompanyName) {
-    'BCCOMPLY' => 'BCCOMPLY',
-    'OISEA' => 'OISEA',
-    _ => 'Otra',
-  };
-
-  @override
-  void dispose() {
-    _otherCompany.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 460),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _DialogHeader(
-              icon: Icons.picture_as_pdf_outlined,
-              title: 'Compañía auditora del informe',
-              subtitle: 'Selecciona qué compañía aparecerá en el encabezado',
-              onClose: () => Navigator.of(context).pop(),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  _CompanySelector(
-                    value: _company,
-                    onChanged: (value) => setState(() => _company = value),
-                  ),
-                  if (_company == 'Otra') ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _otherCompany,
-                      autofocus: true,
-                      maxLength: 160,
-                      decoration: InputDecoration(
-                        labelText: 'Nombre de la compañía',
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        filled: true,
-                        fillColor: theme.colorScheme.surfaceContainerHighest,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            _DialogFooter(
-              onCancel: () => Navigator.of(context).pop(),
-              onConfirm: () {
-                final companyName = _company == 'Otra'
-                    ? _otherCompany.text.trim()
-                    : _company;
-                if (companyName.isNotEmpty) {
-                  Navigator.of(context).pop(companyName);
-                }
-              },
-              confirmLabel: 'Generar informe',
-              confirmIcon: Icons.download_rounded,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _ClauseInfoDialog extends StatelessWidget {
   const _ClauseInfoDialog({
-    required this.clause, 
+    required this.clause,
     required this.confirmed,
     this.onCopyToRequirement,
-    });
+  });
 
   final IsoClause clause;
   final bool confirmed;
@@ -4038,6 +3864,78 @@ class _ClauseInfoDialog extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _AuditDraftClausePickerDialog extends StatefulWidget {
+  const _AuditDraftClausePickerDialog({required this.clauses});
+
+  final List<IsoClauseSummary> clauses;
+
+  @override
+  State<_AuditDraftClausePickerDialog> createState() =>
+      _AuditDraftClausePickerDialogState();
+}
+
+class _AuditDraftClausePickerDialogState
+    extends State<_AuditDraftClausePickerDialog> {
+  String _search = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _search.trim().toLowerCase();
+    final clauses = widget.clauses
+        .where(
+          (clause) =>
+              query.isEmpty ||
+              clause.code.toLowerCase().contains(query) ||
+              clause.title.toLowerCase().contains(query),
+        )
+        .toList(growable: false);
+
+    return AlertDialog(
+      title: const Text('Seleccionar cláusula'),
+      content: SizedBox(
+        width: 560,
+        height: 520,
+        child: Column(
+          children: [
+            TextField(
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: 'Buscar cláusula',
+                prefixIcon: Icon(Icons.search_rounded),
+              ),
+              onChanged: (value) => setState(() => _search = value),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: clauses.isEmpty
+                  ? const Center(child: Text('No hay cláusulas coincidentes.'))
+                  : ListView.separated(
+                      itemCount: clauses.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final clause = clauses[index];
+                        return ListTile(
+                          key: ValueKey('draft-clause-${clause.id}'),
+                          title: Text('${clause.code} · ${clause.title}'),
+                          subtitle: Text('Página ${clause.page}'),
+                          onTap: () => Navigator.of(context).pop(clause.id),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancelar'),
+        ),
+      ],
     );
   }
 }
@@ -4177,9 +4075,7 @@ class _DialogHeader extends StatelessWidget {
     final theme = Theme.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.primaryContainer,
-      ),
+      decoration: BoxDecoration(color: theme.colorScheme.primaryContainer),
       child: Row(
         children: [
           Container(
@@ -4641,10 +4537,7 @@ class _AuditError extends StatelessWidget {
     'COMPLIANT' => (colors.primary, Icons.check_circle_rounded),
     'NON_COMPLIANT' => (colors.error, Icons.cancel_rounded),
     'OBSERVATION' => (colors.secondary, Icons.visibility_rounded),
-    'IMPROVEMENT_OPPORTUNITY' => (
-      colors.tertiary,
-      Icons.trending_up_rounded,
-    ),
+    'IMPROVEMENT_OPPORTUNITY' => (colors.tertiary, Icons.trending_up_rounded),
     'NOT_APPLICABLE' => (colors.outline, Icons.block_rounded),
     _ => (colors.outline, Icons.help_outline_rounded),
   };
@@ -4675,11 +4568,7 @@ class _AuditError extends StatelessWidget {
       colors.tertiary,
       Icons.rate_review_outlined,
     ),
-    'COMPLETED' => (
-      'Completada',
-      colors.secondary,
-      Icons.verified_outlined,
-    ),
+    'COMPLETED' => ('Completada', colors.secondary, Icons.verified_outlined),
     _ => ('Borrador', colors.outline, Icons.edit_note_rounded),
   };
 }

@@ -266,6 +266,7 @@ class AuditRecord {
     required this.status,
     required this.companyId,
     required this.companyName,
+    this.companyAddress,
     required this.standardId,
     required this.standardCode,
     required this.standardName,
@@ -277,6 +278,7 @@ class AuditRecord {
     this.findings = const [],
     this.processes = const [],
     this.auditorCompanyName,
+    this.auditorCompanyId,
   });
 
   final String id;
@@ -284,6 +286,7 @@ class AuditRecord {
   final String status;
   final String companyId;
   final String companyName;
+  final String? companyAddress;
   final String standardId;
   final String standardCode;
   final String standardName;
@@ -295,6 +298,7 @@ class AuditRecord {
   final int findingCount;
   final List<AuditProcessRecord> processes;
   final String? auditorCompanyName;
+  final String? auditorCompanyId;
 
   factory AuditRecord.fromJson(Object? value) {
     if (value is! Map<String, dynamic> ||
@@ -310,6 +314,7 @@ class AuditRecord {
     final standard = value['standard'] as Map<String, dynamic>;
     if (company['id'] is! String ||
         company['name'] is! String ||
+        (company['address'] != null && company['address'] is! String) ||
         standard['id'] is! String ||
         standard['code'] is! String ||
         standard['name'] is! String ||
@@ -334,7 +339,13 @@ class AuditRecord {
         (findingsValue != null && findingsValue is! List) ||
         (processesValue != null && processesValue is! List) ||
         (value['auditorCompanyName'] != null &&
-            value['auditorCompanyName'] is! String)) {
+            value['auditorCompanyName'] is! String) ||
+        (value['auditorCompany'] != null &&
+            (value['auditorCompany'] is! Map<String, dynamic> ||
+                (value['auditorCompany'] as Map<String, dynamic>)['id']
+                    is! String ||
+                (value['auditorCompany'] as Map<String, dynamic>)['name']
+                    is! String))) {
       throw const ApiException(502, 'La respuesta de auditoría no es válida');
     }
 
@@ -344,6 +355,7 @@ class AuditRecord {
       status: value['status'] as String,
       companyId: company['id'] as String,
       companyName: company['name'] as String,
+      companyAddress: company['address'] as String?,
       standardId: standard['id'] as String,
       standardCode: standard['code'] as String,
       standardName: standard['name'] as String,
@@ -373,6 +385,8 @@ class AuditRecord {
               .toList(growable: false) ??
           const [],
       auditorCompanyName: value['auditorCompanyName'] as String?,
+      auditorCompanyId:
+          (value['auditorCompany'] as Map<String, dynamic>?)?['id'] as String?,
     );
   }
 }

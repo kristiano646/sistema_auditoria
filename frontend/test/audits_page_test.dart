@@ -271,12 +271,69 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('draft audits can replace a prepared clause', (tester) async {
+    final authService = AuthService(ApiClient());
+    addTearDown(authService.dispose);
+    final item = AuditItem(
+      id: 'item-id',
+      prompt: 'Revisar el control operacional',
+      status: 'PENDING',
+      createdAt: DateTime.utc(2026),
+      selectedClause: const IsoClause(
+        id: 'old-clause-id',
+        code: '5.1.1',
+        title: 'Generalidades',
+        page: 10,
+        content: 'Contenido anterior.',
+      ),
+    );
+    final audit = AuditRecord(
+      id: 'audit-id',
+      name: 'Auditoría en borrador',
+      status: 'DRAFT',
+      companyId: 'company-id',
+      companyName: 'Empresa de prueba',
+      standardId: 'standard-id',
+      standardCode: 'ISO 9001',
+      standardName: 'Gestión de calidad',
+      standardVersion: '2015',
+      itemCount: 1,
+      items: [item],
+    );
+    final auditService = _FakeAuditService(authService, audit);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AuditsPage(
+            auditService: auditService,
+            companyService: CompanyService(authService),
+            standardsService: _FakeStandardsService(authService),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auditoría en borrador'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('change-clause-item-id')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Seleccionar cláusula'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('draft-clause-new-clause-id')));
+    await tester.pumpAndSettle();
+
+    expect(auditService.lastItemUpdate?['selectedClauseId'], 'new-clause-id');
+    expect(tester.takeException(), isNull);
+  });
 }
 
 class _FakeAuditService extends AuditService {
   _FakeAuditService(super.authService, this.audit);
 
   AuditRecord audit;
+  Map<String, Object?>? lastItemUpdate;
 
   @override
   Future<List<AuditRecord>> list() async => [audit];
@@ -320,5 +377,22 @@ class _FakeAuditService extends AuditService {
     String auditId,
     String itemId,
     Map<String, Object?> data,
-  ) async => audit.items.single;
+  ) async {
+    lastItemUpdate = data;
+    return audit.items.single;
+  }
+}
+
+class _FakeStandardsService extends StandardsService {
+  _FakeStandardsService(super.authService);
+
+  @override
+  Future<List<IsoClauseSummary>> clauses(String standardId) async => const [
+    IsoClauseSummary(
+      id: 'new-clause-id',
+      code: '4.4.2',
+      title: 'Procesos del sistema de gestión',
+      page: 12,
+    ),
+  ];
 }

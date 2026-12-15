@@ -34,8 +34,8 @@ const auditFields = {
 
 export const createAuditSchema = z.object({
   ...auditFields,
+  auditorCompanyId: z.uuid(),
   processIds: z.array(z.uuid()).max(100).default([]),
-  auditorCompanyName: optionalText(160),
 });
 export type CreateAuditInput = z.output<typeof createAuditSchema>;
 

@@ -35,7 +35,9 @@ class _CompaniesPageState extends State<CompaniesPage> {
     }
 
     try {
-      final companies = await widget.companyService.list();
+      final companies = (await widget.companyService.list())
+          .where((company) => company.companyType == 'AUDITEE')
+          .toList(growable: false);
       if (mounted) {
         setState(() {
           _companies = companies;

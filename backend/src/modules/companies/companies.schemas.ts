@@ -10,6 +10,9 @@ const optionalText = (max: number) =>
 
 const companyFields = {
   name: z.string().trim().min(2).max(160),
+  companyType: z.enum(["AUDITEE", "AUDITOR"]).default("AUDITEE"),
+  primaryColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/u).nullish(),
+  accentColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/u).nullish(),
   taxId: optionalText(40),
   industry: optionalText(120),
   contactName: optionalText(160),
@@ -33,6 +36,7 @@ export const updateCompanySchema = z
   .refine((value) => Object.keys(value).length > 0);
 
 export const companySearchSchema = z.string().trim().max(100).optional();
+export const companyTypeSchema = z.enum(["AUDITEE", "AUDITOR"]).optional();
 
 export const companyIdSchema = z.uuid();
 
