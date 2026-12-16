@@ -12,6 +12,7 @@ import {
   savePrivatePdf,
 } from "./file-storage.service.js";
 import type {
+  CreateIsoClauseInput,
   CreateStandardInput,
   UpdateStandardInput,
 } from "./standards.schemas.js";
@@ -81,10 +82,126 @@ export async function listStandardClauses(
   }
 
   return getDatabase().isoClause.findMany({
-    where: { standardId },
-    select: { id: true, code: true, title: true, page: true },
+    where: { standardId, isIncluded: true },
+    select: { id: true, code: true, title: true, page: true, isIncluded: true },
     orderBy: { code: "asc" },
   });
+}
+
+export async function listAllStandardClauses(
+  tenantId: string,
+  standardId: string,
+) {
+  const standard = await getDatabase().isoStandard.findFirst({
+    where: { id: standardId, tenantId, archivedAt: null },
+    select: { id: true },
+  });
+  if (!standard) {
+    throw new HttpError(404, "STANDARD_NOT_FOUND", "No se encontró la norma");
+  }
+  return getDatabase().isoClause.findMany({
+    where: { standardId },
+    select: {
+      id: true,
+      code: true,
+      title: true,
+      page: true,
+      content: true,
+      isIncluded: true,
+    },
+    orderBy: [{ code: "asc" }],
+  });
+}
+
+export async function updateStandardClauseSelection(
+  tenantId: string,
+  standardId: string,
+  includedClauseIds: string[],
+) {
+  const database = getDatabase();
+  const standard = await database.isoStandard.findFirst({
+    where: { id: standardId, tenantId, archivedAt: null },
+    select: { id: true },
+  });
+  if (!standard) {
+    throw new HttpError(404, "STANDARD_NOT_FOUND", "No se encontró la norma");
+  }
+  const clauseCount = await database.isoClause.count({ where: { standardId } });
+  const selectedCount = await database.isoClause.count({
+    where: { standardId, id: { in: includedClauseIds } },
+  });
+  if (selectedCount !== includedClauseIds.length) {
+    throw new HttpError(
+      400,
+      "INVALID_CLAUSE_SELECTION",
+      "La selección contiene cláusulas que no pertenecen a esta norma",
+    );
+  }
+
+  await database.$transaction([
+    database.isoClause.updateMany({
+      where: { standardId },
+      data: { isIncluded: false },
+    }),
+    ...(includedClauseIds.length > 0
+      ? [
+          database.isoClause.updateMany({
+            where: { standardId, id: { in: includedClauseIds } },
+            data: { isIncluded: true },
+          }),
+        ]
+      : []),
+  ]);
+  return { includedCount: includedClauseIds.length, clauseCount };
+}
+
+export async function createManualStandardClause(
+  tenantId: string,
+  standardId: string,
+  input: CreateIsoClauseInput,
+) {
+  const database = getDatabase();
+  const standard = await database.isoStandard.findFirst({
+    where: { id: standardId, tenantId, archivedAt: null },
+    select: { id: true },
+  });
+  if (!standard) {
+    throw new HttpError(404, "STANDARD_NOT_FOUND", "No se encontró la norma");
+  }
+  try {
+    return await database.isoClause.create({
+      data: {
+        standardId,
+        code: input.code,
+        title: input.title,
+        page: input.page,
+        content: input.content || input.title,
+        isIncluded: true,
+      },
+      select: {
+        id: true,
+        code: true,
+        title: true,
+        page: true,
+        content: true,
+        isIncluded: true,
+      },
+    });
+  } catch (error) {
+    if (
+      typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      error.code === "P2002"
+    ) {
+      throw new HttpError(
+        409,
+        "DUPLICATE_CLAUSE_CODE",
+        "Ya existe ese numeral en la norma",
+      );
+    }
+    throw error;
+  }
 }
 
 export async function getStandardClause(
@@ -153,6 +270,7 @@ export async function uploadStandardPdf(
             id: randomUUID(),
             standardId,
             ...clause,
+            isIncluded: true,
             createdAt: now,
             updatedAt: now,
           };

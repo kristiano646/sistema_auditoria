@@ -3,16 +3,21 @@ import { getTenantContext } from "../../shared/auth-context.js";
 import { HttpError } from "../../shared/http-error.js";
 import {
   archiveStandard,
+  createManualStandardClause,
   createStandard,
   getStandardClause,
+  listAllStandardClauses,
   listStandardClauses,
   listStandards,
   readStandardPdf,
+  updateStandardClauseSelection,
   updateStandard,
   uploadStandardPdf,
 } from "./standards.service.js";
 import {
   createStandardSchema,
+  createIsoClauseSchema,
+  isoClauseSelectionSchema,
   standardIdSchema,
   standardSearchSchema,
   updateStandardSchema,
@@ -72,6 +77,48 @@ export const listStandardClausesController: RequestHandler = async (req, res) =>
   res.status(200).json({
     clauses: await listStandardClauses(tenantId, standardId.data),
   });
+};
+
+export const listAllStandardClausesController: RequestHandler = async (req, res) => {
+  const standardId = standardIdSchema.safeParse(req.params.id);
+  if (!standardId.success) {
+    throw new HttpError(400, "INVALID_STANDARD_ID", "El identificador de norma no es válido");
+  }
+  const { tenantId } = getTenantContext(res.locals);
+  res.status(200).json({
+    clauses: await listAllStandardClauses(tenantId, standardId.data),
+  });
+};
+
+export const updateStandardClauseSelectionController: RequestHandler = async (req, res) => {
+  const standardId = standardIdSchema.safeParse(req.params.id);
+  const selection = isoClauseSelectionSchema.safeParse(req.body);
+  if (!standardId.success || !selection.success) {
+    throw new HttpError(400, "INVALID_CLAUSE_SELECTION", "Revisa los numerales seleccionados");
+  }
+  const { tenantId } = getTenantContext(res.locals);
+  res.status(200).json({
+    selection: await updateStandardClauseSelection(
+      tenantId,
+      standardId.data,
+      selection.data.includedClauseIds,
+    ),
+  });
+};
+
+export const createManualStandardClauseController: RequestHandler = async (req, res) => {
+  const standardId = standardIdSchema.safeParse(req.params.id);
+  const input = createIsoClauseSchema.safeParse(req.body);
+  if (!standardId.success || !input.success) {
+    throw new HttpError(400, "INVALID_CLAUSE", "Revisa los datos del numeral");
+  }
+  const { tenantId } = getTenantContext(res.locals);
+  const clause = await createManualStandardClause(
+    tenantId,
+    standardId.data,
+    input.data,
+  );
+  res.status(201).json({ clause });
 };
 
 export const getStandardClauseController: RequestHandler = async (req, res) => {

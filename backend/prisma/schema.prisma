@@ -185,6 +185,7 @@ model IsoClause {
   title      String   @db.VarChar(400)
   page       Int
   content    String   @db.Text
+  isIncluded Boolean  @default(true)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   standard   IsoStandard @relation(fields: [standardId], references: [id], onDelete: Cascade)

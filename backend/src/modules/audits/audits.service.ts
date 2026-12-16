@@ -531,7 +531,9 @@ export async function createAuditItem(
 
   const suggestions = suggestClauses(
     input.prompt,
-    await database.isoClause.findMany({ where: { standardId: audit.standardId } }),
+    await database.isoClause.findMany({
+      where: { standardId: audit.standardId, isIncluded: true },
+    }),
   );
   let department = input.department;
   if (input.processId) {
@@ -595,7 +597,7 @@ export async function getAuditItemSuggestions(
   }
 
   const clauses = await getDatabase().isoClause.findMany({
-    where: { standardId: item.audit.standardId },
+    where: { standardId: item.audit.standardId, isIncluded: true },
   });
   return suggestClauses(item.prompt, clauses);
 }
@@ -673,7 +675,7 @@ export async function updateAuditItem(
     suggestions = suggestClauses(
       input.prompt,
       await database.isoClause.findMany({
-        where: { standardId: audit.standardId },
+        where: { standardId: audit.standardId, isIncluded: true },
       }),
     );
     data.suggestedClauseId = suggestions[0]?.clause.id ?? null;

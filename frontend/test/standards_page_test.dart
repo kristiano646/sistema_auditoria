@@ -6,6 +6,42 @@ import 'package:flutter_application_1/core/services/standards_service.dart';
 import 'package:flutter_application_1/features/standards/standards_page.dart';
 
 void main() {
+  testWidgets('ISO clauses can be reviewed and selected for audits', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final authService = AuthService(ApiClient());
+    addTearDown(authService.dispose);
+    final standardsService = _FakeStandardsService(authService)
+      ..seedReviewStandard();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: StandardsPage(standardsService: standardsService)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Revisar numerales'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('A.5.1 · Políticas de seguridad'), findsOneWidget);
+    expect(find.text('18 · © ISO/IEC 2022'), findsOneWidget);
+
+    await tester.tap(find.byType(CheckboxListTile).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar selección'));
+    await tester.pumpAndSettle();
+
+    expect(
+      standardsService.savedClauseIds,
+      containsAll(['clause-a51', 'clause-copyright']),
+    );
+  });
+
   testWidgets('ISO standards can be created, edited, and archived', (
     tester,
   ) async {
@@ -60,7 +96,55 @@ class _FakeStandardsService extends StandardsService {
   _FakeStandardsService(super.authService);
 
   final List<IsoStandard> _standards = [];
+  List<IsoClauseReviewEntry> _reviewEntries = const [];
+  List<String> savedClauseIds = const [];
   int _nextId = 0;
+
+  void seedReviewStandard() {
+    _standards.add(
+      IsoStandard(
+        id: 'standard-review',
+        code: 'ISO/IEC 27001',
+        name: 'Seguridad de la información',
+        version: '2022',
+        isActive: true,
+        createdAt: DateTime.utc(2026),
+        pdfFileName: 'iso27001.pdf',
+        clauseCount: 2,
+      ),
+    );
+    _reviewEntries = const [
+      IsoClauseReviewEntry(
+        id: 'clause-a51',
+        code: 'A.5.1',
+        title: 'Políticas de seguridad',
+        page: 20,
+        content: 'Contenido del numeral',
+        isIncluded: true,
+      ),
+      IsoClauseReviewEntry(
+        id: 'clause-copyright',
+        code: '18',
+        title: '© ISO/IEC 2022',
+        page: 2,
+        content: 'Todos los derechos reservados',
+        isIncluded: false,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<IsoClauseReviewEntry>> reviewClauses(String standardId) async {
+    return List.of(_reviewEntries);
+  }
+
+  @override
+  Future<void> saveClauseSelection(
+    String standardId,
+    List<String> includedClauseIds,
+  ) async {
+    savedClauseIds = includedClauseIds;
+  }
 
   @override
   Future<List<IsoStandard>> list({String? search}) async {

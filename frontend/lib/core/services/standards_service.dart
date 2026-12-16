@@ -186,6 +186,47 @@ class StandardsService {
     );
     return IsoClauseDetail.fromJson(response['clause']);
   }
+
+  Future<List<IsoClauseReviewEntry>> reviewClauses(String standardId) async {
+    final response = await _authService.apiClient.request(
+      'GET',
+      'standards/$standardId/clauses/review',
+      headers: _authService.sessionHeaders,
+    );
+    final clauses = response['clauses'];
+    if (clauses is! List) {
+      throw const ApiException(
+        502,
+        'La respuesta de cláusulas ISO no es válida',
+      );
+    }
+    return clauses.map(IsoClauseReviewEntry.fromJson).toList(growable: true);
+  }
+
+  Future<void> saveClauseSelection(
+    String standardId,
+    List<String> includedClauseIds,
+  ) async {
+    await _authService.apiClient.request(
+      'PUT',
+      'standards/$standardId/clauses/selection',
+      body: {'includedClauseIds': includedClauseIds},
+      headers: _authService.sessionHeaders,
+    );
+  }
+
+  Future<IsoClauseReviewEntry> createManualClause(
+    String standardId,
+    Map<String, Object?> data,
+  ) async {
+    final response = await _authService.apiClient.request(
+      'POST',
+      'standards/$standardId/clauses',
+      body: data,
+      headers: _authService.sessionHeaders,
+    );
+    return IsoClauseReviewEntry.fromJson(response['clause']);
+  }
 }
 
 class UploadedIsoStandardPdf {
@@ -267,6 +308,58 @@ class IsoClauseDetail {
       title: value['title'] as String,
       page: value['page'] as int,
       content: value['content'] as String,
+    );
+  }
+}
+
+class IsoClauseReviewEntry {
+  const IsoClauseReviewEntry({
+    required this.id,
+    required this.code,
+    required this.title,
+    required this.page,
+    required this.content,
+    required this.isIncluded,
+  });
+
+  final String id;
+  final String code;
+  final String title;
+  final int page;
+  final String content;
+  final bool isIncluded;
+
+  IsoClauseReviewEntry copyWithIncluded(bool value) {
+    return IsoClauseReviewEntry(
+      id: id,
+      code: code,
+      title: title,
+      page: page,
+      content: content,
+      isIncluded: value,
+    );
+  }
+
+  factory IsoClauseReviewEntry.fromJson(Object? value) {
+    if (value is! Map<String, dynamic> ||
+        value['id'] is! String ||
+        value['code'] is! String ||
+        value['title'] is! String ||
+        value['page'] is! int ||
+        value['content'] is! String ||
+        value['isIncluded'] is! bool) {
+      throw const ApiException(
+        502,
+        'La respuesta de cláusulas ISO no es válida',
+      );
+    }
+    return IsoClauseReviewEntry(
+      id: value['id'] as String,
+      code: value['code'] as String,
+      title: value['title'] as String,
+      page: value['page'] as int,
+      content: value['content'] as String,
+      isIncluded: value['isIncluded'] as bool,
     );
   }
 }

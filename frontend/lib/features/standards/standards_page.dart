@@ -207,6 +207,36 @@ class _StandardsPageState extends State<StandardsPage> {
     }
   }
 
+  Future<void> _reviewClauses(IsoStandard standard) async {
+    try {
+      final clauses = await widget.standardsService.reviewClauses(standard.id);
+      if (!mounted) return;
+      final saved = await showDialog<bool>(
+        context: context,
+        builder: (_) => _ClauseReviewDialog(
+          standard: standard,
+          clauses: clauses,
+          standardsService: widget.standardsService,
+        ),
+      );
+      if (saved == true && mounted) {
+        _showMessage('Selección de numerales guardada.');
+      }
+    } on ApiException catch (error) {
+      if (mounted) _showMessage(error.message, isError: true);
+    } on Exception catch (error, stackTrace) {
+      developer.log(
+        'No se pudieron revisar los numerales de la norma',
+        name: 'KrisSoft.Standards',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showMessage('No se pudieron cargar los numerales.', isError: true);
+      }
+    }
+  }
+
   Future<void> _archiveStandard(IsoStandard standard) async {
     final shouldArchive = await showDialog<bool>(
       context: context,
@@ -374,6 +404,9 @@ class _StandardsPageState extends State<StandardsPage> {
                           onEdit: () => _editStandard(standard: standard),
                           onArchive: () => _archiveStandard(standard),
                           onUploadPdf: () => _uploadPdf(standard),
+                          onReviewClauses: standard.pdfFileName == null
+                              ? null
+                              : () => _reviewClauses(standard),
                           onActiveChanged: (value) =>
                               _setStandardActive(standard, value),
                         ),
@@ -394,6 +427,7 @@ class _StandardCard extends StatelessWidget {
     required this.onEdit,
     required this.onArchive,
     required this.onUploadPdf,
+    required this.onReviewClauses,
     required this.onActiveChanged,
   });
 
@@ -401,6 +435,7 @@ class _StandardCard extends StatelessWidget {
   final VoidCallback onEdit;
   final VoidCallback onArchive;
   final VoidCallback onUploadPdf;
+  final VoidCallback? onReviewClauses;
   final ValueChanged<bool> onActiveChanged;
 
   @override
@@ -509,11 +544,19 @@ class _StandardCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (onReviewClauses != null)
+                    TextButton.icon(
+                      onPressed: onReviewClauses,
+                      icon: const Icon(Icons.checklist_rounded),
+                      label: const Text('Revisar numerales'),
+                    ),
                   TextButton.icon(
                     onPressed: onUploadPdf,
                     icon: const Icon(Icons.upload_file_rounded),
                     label: Text(
-                      standard.pdfFileName == null ? 'Subir PDF' : 'Cambiar PDF',
+                      standard.pdfFileName == null
+                          ? 'Subir PDF'
+                          : 'Cambiar PDF',
                     ),
                   ),
                   Text(
@@ -739,6 +782,318 @@ class _StandardFormDialogState extends State<_StandardFormDialog> {
           onPressed: _submit,
           child: Text(isEditing ? 'Guardar cambios' : 'Crear norma'),
         ),
+      ],
+    );
+  }
+}
+
+class _ClauseReviewDialog extends StatefulWidget {
+  const _ClauseReviewDialog({
+    required this.standard,
+    required this.clauses,
+    required this.standardsService,
+  });
+
+  final IsoStandard standard;
+  final List<IsoClauseReviewEntry> clauses;
+  final StandardsService standardsService;
+
+  @override
+  State<_ClauseReviewDialog> createState() => _ClauseReviewDialogState();
+}
+
+class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
+  final _search = TextEditingController();
+  late List<IsoClauseReviewEntry> _clauses = widget.clauses;
+  bool _isSaving = false;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _addClause() async {
+    final data = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => const _ManualClauseDialog(),
+    );
+    if (data == null || !mounted) return;
+    try {
+      final clause = await widget.standardsService.createManualClause(
+        widget.standard.id,
+        data,
+      );
+      if (!mounted) return;
+      setState(() {
+        _clauses = [..._clauses, clause]
+          ..sort((left, right) {
+            final pageOrder = left.page.compareTo(right.page);
+            return pageOrder == 0 ? left.code.compareTo(right.code) : pageOrder;
+          });
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Numeral agregado e incluido.')),
+      );
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on Exception catch (error, stackTrace) {
+      developer.log(
+        'No se pudo agregar el numeral manualmente',
+        name: 'KrisSoft.Standards',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo agregar el numeral.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _saveSelection() async {
+    setState(() => _isSaving = true);
+    try {
+      await widget.standardsService.saveClauseSelection(
+        widget.standard.id,
+        _clauses
+            .where((clause) => clause.isIncluded)
+            .map((clause) => clause.id)
+            .toList(growable: false),
+      );
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } on Exception catch (error, stackTrace) {
+      developer.log(
+        'No se pudo guardar la selección de numerales',
+        name: 'KrisSoft.Standards',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo guardar la selección.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = _search.text.trim().toLowerCase();
+    final visibleClauses = _clauses
+        .where((clause) {
+          if (query.isEmpty) return true;
+          return '${clause.code} ${clause.title} ${clause.page} ${clause.content}'
+              .toLowerCase()
+              .contains(query);
+        })
+        .toList(growable: false);
+    final includedCount = _clauses.where((clause) => clause.isIncluded).length;
+
+    return AlertDialog(
+      title: Text('Revisar numerales · ${widget.standard.code}'),
+      content: SizedBox(
+        width: 720,
+        height: 520,
+        child: Column(
+          children: [
+            const Text(
+              'Marca los numerales que se usarán en las preguntas. Desmarca '
+              'los que sean entradas del índice o referencias que no quieras incluir.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                labelText: 'Buscar numeral o texto',
+                prefixIcon: Icon(Icons.search_rounded),
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Text('$includedCount de ${_clauses.length} incluidos'),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: _addClause,
+                  icon: const Icon(Icons.add_rounded),
+                  label: const Text('Agregar numeral omitido'),
+                ),
+              ],
+            ),
+            Expanded(
+              child: visibleClauses.isEmpty
+                  ? const Center(child: Text('No hay numerales que coincidan.'))
+                  : ListView.builder(
+                      itemCount: visibleClauses.length,
+                      itemBuilder: (context, index) {
+                        final clause = visibleClauses[index];
+                        return Card(
+                          color: clause.isIncluded
+                              ? Theme.of(context).colorScheme.primaryContainer
+                              : null,
+                          margin: const EdgeInsets.symmetric(vertical: 3),
+                          child: CheckboxListTile(
+                            value: clause.isIncluded,
+                            onChanged: (value) {
+                              setState(() {
+                                _clauses = _clauses
+                                    .map(
+                                      (entry) => entry.id == clause.id
+                                          ? entry.copyWithIncluded(
+                                              value ?? false,
+                                            )
+                                          : entry,
+                                    )
+                                    .toList(growable: false);
+                              });
+                            },
+                            title: Text('${clause.code} · ${clause.title}'),
+                            subtitle: Text(
+                              'Página PDF ${clause.page}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            secondary: Icon(
+                              clause.isIncluded
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.pop(context, false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: _isSaving ? null : _saveSelection,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Guardar selección'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ManualClauseDialog extends StatefulWidget {
+  const _ManualClauseDialog();
+
+  @override
+  State<_ManualClauseDialog> createState() => _ManualClauseDialogState();
+}
+
+class _ManualClauseDialogState extends State<_ManualClauseDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _code = TextEditingController();
+  final _title = TextEditingController();
+  final _page = TextEditingController(text: '1');
+  final _content = TextEditingController();
+
+  @override
+  void dispose() {
+    _code.dispose();
+    _title.dispose();
+    _page.dispose();
+    _content.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    if (!_formKey.currentState!.validate()) return;
+    Navigator.pop(context, <String, Object?>{
+      'code': _code.text.trim(),
+      'title': _title.text.trim(),
+      'page': int.parse(_page.text.trim()),
+      'content': _content.text.trim(),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Agregar numeral omitido'),
+      content: SizedBox(
+        width: 480,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: _code,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Numeral *',
+                    hintText: 'Ej. A.5.1',
+                  ),
+                  validator: (value) => (value?.trim().isEmpty ?? true)
+                      ? 'Ingresa el numeral'
+                      : null,
+                ),
+                TextFormField(
+                  controller: _title,
+                  decoration: const InputDecoration(labelText: 'Título *'),
+                  validator: (value) => (value?.trim().isEmpty ?? true)
+                      ? 'Ingresa el título'
+                      : null,
+                ),
+                TextFormField(
+                  controller: _page,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Página del PDF *',
+                  ),
+                  validator: (value) {
+                    final page = int.tryParse(value?.trim() ?? '');
+                    return page == null || page < 1
+                        ? 'Ingresa una página válida'
+                        : null;
+                  },
+                ),
+                TextFormField(
+                  controller: _content,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Contenido (opcional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Agregar')),
       ],
     );
   }
