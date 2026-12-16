@@ -38,3 +38,29 @@ test("PDF clause indexing keeps the fullest duplicate section", () => {
   assert.equal(clauses[0]?.page, 10);
   assert.match(clauses[0]?.content ?? "", /controla y conserva/u);
 });
+
+test("PDF clause indexing ignores table of contents entries", () => {
+  const clauses = indexPdfClauses([
+    {
+      page: 2,
+      text: [
+        "Índice",
+        "4 Contexto de la organización ........ 8",
+        "5 Liderazgo ........................... 12",
+        "6 Planificación ...................... 18",
+      ].join("\n"),
+    },
+    {
+      page: 8,
+      text: [
+        "4 Contexto de la organización",
+        "La organización debe determinar las cuestiones externas e internas.",
+      ].join("\n"),
+    },
+  ]);
+
+  assert.equal(clauses.length, 1);
+  assert.equal(clauses[0]?.code, "4");
+  assert.equal(clauses[0]?.page, 8);
+  assert.equal(clauses[0]?.title, "Contexto de la organización");
+});

@@ -109,9 +109,7 @@ class _PreAuditPageState extends State<PreAuditPage> {
         return;
       }
       setState(() {
-        _processes = (values[0] as List<ProcessRecord>)
-            .where((process) => process.status == 'ACTIVE')
-            .toList(growable: false);
+        _processes = values[0] as List<ProcessRecord>;
         _clauses = values[1] as List<IsoClauseSummary>;
         _templates = values[2] as List<AuditQuestionTemplate>;
       });
@@ -490,6 +488,7 @@ class _PreAuditQuestionDialog extends StatefulWidget {
 
 class _PreAuditQuestionDialogState extends State<_PreAuditQuestionDialog> {
   final _formKey = GlobalKey<FormState>();
+  final _processSearch = TextEditingController();
   late final _prompt = TextEditingController(text: widget.template?.prompt);
   late String? _processId =
       widget.template?.processId ??
@@ -500,6 +499,7 @@ class _PreAuditQuestionDialogState extends State<_PreAuditQuestionDialog> {
 
   @override
   void dispose() {
+    _processSearch.dispose();
     _prompt.dispose();
     super.dispose();
   }
@@ -509,6 +509,23 @@ class _PreAuditQuestionDialogState extends State<_PreAuditQuestionDialog> {
     final isEditing = widget.template != null;
     final selectedClause = widget.clauses
         .where((clause) => clause.id == _clauseId)
+        .firstOrNull;
+    final processSearch = _processSearch.text.trim().toLowerCase().trim();
+    final filteredProcesses = widget.processes
+        .where((process) {
+          if (processSearch.isEmpty) return true;
+          final searchable = [
+            process.code,
+            process.name,
+            process.department,
+            process.classification,
+            process.responsible,
+          ].whereType<String>().join(' ').toLowerCase();
+          return searchable.contains(processSearch);
+        })
+        .toList(growable: false);
+    final selectedProcess = widget.processes
+        .where((process) => process.id == _processId)
         .firstOrNull;
     return AlertDialog(
       scrollable: true,
@@ -522,26 +539,58 @@ class _PreAuditQuestionDialogState extends State<_PreAuditQuestionDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              DropdownButtonFormField<String>(
-                initialValue: _processId,
-                isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Proceso *'),
-                items: [
-                  for (final process in widget.processes)
-                    DropdownMenuItem(
-                      value: process.id,
-                      child: Text(
-                        '${process.code} · ${process.name}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: isEditing
-                    ? null
-                    : (value) => setState(() => _processId = value),
-                validator: (value) =>
-                    value == null ? 'Selecciona un proceso' : null,
+              TextFormField(
+                controller: _processSearch,
+                enabled: !isEditing,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Buscar proceso',
+                  hintText: 'Código, nombre, departamento o responsable',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
               ),
+              const SizedBox(height: 8),
+              if (selectedProcess != null && isEditing)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${selectedProcess.code} · ${selectedProcess.name}',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 180,
+                  child: filteredProcesses.isEmpty
+                      ? const Center(
+                          child: Text(
+                            'No hay procesos que coincidan con la búsqueda.',
+                          ),
+                        )
+                      : RadioGroup<String>(
+                          groupValue: _processId,
+                          onChanged: (value) =>
+                              setState(() => _processId = value),
+                          child: ListView.builder(
+                            itemCount: filteredProcesses.length,
+                            itemBuilder: (context, index) {
+                              final process = filteredProcesses[index];
+                              final department = process.department?.trim();
+                              return RadioListTile<String>(
+                                value: process.id,
+                                title: Text(
+                                  '${process.code} · ${process.name}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle:
+                                    department == null || department.isEmpty
+                                    ? null
+                                    : Text(department),
+                              );
+                            },
+                          ),
+                        ),
+                ),
               Row(
                 children: [
                   Expanded(
@@ -601,6 +650,12 @@ class _PreAuditQuestionDialogState extends State<_PreAuditQuestionDialog> {
         FilledButton(
           onPressed: () {
             if (!_formKey.currentState!.validate()) return;
+            if (_processId == null) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('Selecciona un proceso')),
+              );
+              return;
+            }
             Navigator.pop(context, <String, Object?>{
               'prompt': _prompt.text.trim(),
               'processId': _processId,

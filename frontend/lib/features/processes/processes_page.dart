@@ -660,7 +660,7 @@ class _ProcessFormDialogState extends State<_ProcessFormDialog> {
     for (final entry in values.entries) {
       _controllers[entry.key] = TextEditingController(text: entry.value);
     }
-    _status = process?.status ?? 'DRAFT';
+    _status = process?.status ?? 'ACTIVE';
     _classification = _normalizeClassification(
       process?.classification ?? 'Operativo',
     );

@@ -83,7 +83,7 @@ export async function listStandardClauses(
   return getDatabase().isoClause.findMany({
     where: { standardId },
     select: { id: true, code: true, title: true, page: true },
-    orderBy: { page: "asc" },
+    orderBy: { code: "asc" },
   });
 }
 

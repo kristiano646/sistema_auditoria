@@ -50,6 +50,9 @@ export async function listProcesses(
       { code: { contains: search, mode: "insensitive" } },
       { name: { contains: search, mode: "insensitive" } },
       { classification: { contains: search, mode: "insensitive" } },
+      { department: { contains: search, mode: "insensitive" } },
+      { objective: { contains: search, mode: "insensitive" } },
+      { scope: { contains: search, mode: "insensitive" } },
       { responsible: { contains: search, mode: "insensitive" } },
     ];
   }
@@ -57,7 +60,6 @@ export async function listProcesses(
   return getDatabase().process.findMany({
     where,
     orderBy: [{ sortOrder: "asc" }, { code: "asc" }],
-    take: 200,
   });
 }
 
@@ -73,7 +75,7 @@ export async function createProcess(
       data: {
         ...input,
         sortOrder: input.sortOrder ?? 0,
-        status: input.status ?? "DRAFT",
+        status: input.status ?? "ACTIVE",
         tenantId,
         companyId,
       },
