@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -15,10 +16,21 @@ class ApiException implements Exception {
 class ApiClient {
   ApiClient({http.Client? client}) : _client = client ?? http.Client();
 
-  static const _baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://localhost:3000/api/v1',
-  );
+  static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const _localBaseUrl = 'http://localhost:3000/api/v1';
+  static const _renderBaseUrl =
+      'https://sistema-auditoria-i9bg.onrender.com/api/v1';
+
+  static String get _baseUrl {
+    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
+    if (kIsWeb) {
+      final host = Uri.base.host;
+      if (host.endsWith('.web.app') || host.endsWith('.firebaseapp.com')) {
+        return _renderBaseUrl;
+      }
+    }
+    return _localBaseUrl;
+  }
 
   final http.Client _client;
 

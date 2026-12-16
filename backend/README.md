@@ -29,7 +29,7 @@ cliente y despliegues.
 | --- | --- | --- |
 | `NODE_ENV` | No | `development`, `test` o `production`. |
 | `PORT` | No | Puerto HTTP entre 1 y 65535; por defecto `3000`. |
-| `CORS_ORIGIN` | No | Origenes separados por coma; incluye los puertos de desarrollo Flutter. |
+| `CORS_ORIGIN` | No | Origenes permitidos separados por coma. En produccion, incluye el origen exacto de Firebase Hosting (por ejemplo, `https://tu-proyecto.web.app`); en desarrollo, los puertos de Flutter. |
 | `DATABASE_URL` | Migraciones/API | URL PostgreSQL. Mantenerla solo en `.env`/secretos de despliegue. |
 | `AUTH_JWT_SECRET` | Login | Secreto aleatorio de al menos 32 caracteres. |
 | `AUTH_TOKEN_TTL_MINUTES` | No | Vida de sesiones, por defecto 480 minutos. |
