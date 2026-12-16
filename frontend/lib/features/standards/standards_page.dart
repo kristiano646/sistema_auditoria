@@ -1,6 +1,8 @@
 import 'dart:developer' as developer;
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../core/services/api_client.dart';
@@ -209,13 +211,17 @@ class _StandardsPageState extends State<StandardsPage> {
 
   Future<void> _reviewClauses(IsoStandard standard) async {
     try {
-      final clauses = await widget.standardsService.reviewClauses(standard.id);
+      final values = await Future.wait([
+        widget.standardsService.reviewClauses(standard.id),
+        widget.standardsService.pdfBytes(standard.id),
+      ]);
       if (!mounted) return;
       final saved = await showDialog<bool>(
         context: context,
         builder: (_) => _ClauseReviewDialog(
           standard: standard,
-          clauses: clauses,
+          clauses: values[0] as List<IsoClauseReviewEntry>,
+          pdfBytes: values[1] as List<int>,
           standardsService: widget.standardsService,
         ),
       );
@@ -791,11 +797,13 @@ class _ClauseReviewDialog extends StatefulWidget {
   const _ClauseReviewDialog({
     required this.standard,
     required this.clauses,
+    required this.pdfBytes,
     required this.standardsService,
   });
 
   final IsoStandard standard;
   final List<IsoClauseReviewEntry> clauses;
+  final List<int> pdfBytes;
   final StandardsService standardsService;
 
   @override
@@ -805,6 +813,8 @@ class _ClauseReviewDialog extends StatefulWidget {
 class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
   final _search = TextEditingController();
   late List<IsoClauseReviewEntry> _clauses = widget.clauses;
+  String _selectedPdfText = '';
+  int? _selectedPdfPage;
   bool _isSaving = false;
 
   @override
@@ -813,12 +823,74 @@ class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
     super.dispose();
   }
 
+  Future<void> _onPdfTextSelection(PdfTextSelection selection) async {
+    if (!selection.hasSelectedText) {
+      if (mounted) {
+        setState(() {
+          _selectedPdfText = '';
+          _selectedPdfPage = null;
+        });
+      }
+      return;
+    }
+
+    try {
+      final text =
+          selection.selectedTextIfLoaded ?? await selection.getSelectedText();
+      final ranges = await selection.getSelectedTextRanges();
+      if (!mounted) return;
+      setState(() {
+        _selectedPdfText = text.trim();
+        _selectedPdfPage = ranges.firstOrNull?.pageNumber;
+      });
+    } on Exception catch (error, stackTrace) {
+      developer.log(
+        'No se pudo leer el texto seleccionado en el PDF',
+        name: 'KrisSoft.Standards',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo leer el texto seleccionado.'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _addSelectedPdfText() async {
+    final firstLine = _selectedPdfText
+        .split(RegExp(r'\r?\n'))
+        .map((line) => line.trim())
+        .firstWhere((line) => line.isNotEmpty, orElse: () => '');
+    final match = RegExp(
+      r'^([0-9]{1,2}(?:\.[0-9]{1,2}){0,4}|[A-Z](?:\.[0-9]{1,2}){0,4})[\s.)\-–—:]+(.+)$',
+      caseSensitive: false,
+    ).firstMatch(firstLine);
+    final data = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => _ManualClauseDialog(
+        initialCode: match?.group(1),
+        initialTitle: match?.group(2) ?? firstLine,
+        initialPage: _selectedPdfPage,
+      ),
+    );
+    if (data == null || !mounted) return;
+    await _createClause(data);
+  }
+
   Future<void> _addClause() async {
     final data = await showDialog<Map<String, Object?>>(
       context: context,
-      builder: (_) => const _ManualClauseDialog(),
+      builder: (_) => _ManualClauseDialog(initialPage: _selectedPdfPage),
     );
     if (data == null || !mounted) return;
+    await _createClause(data);
+  }
+
+  Future<void> _createClause(Map<String, Object?> data) async {
     try {
       final clause = await widget.standardsService.createManualClause(
         widget.standard.id,
@@ -900,100 +972,197 @@ class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
         })
         .toList(growable: false);
     final includedCount = _clauses.where((clause) => clause.isIncluded).length;
+    final screenSize = MediaQuery.sizeOf(context);
 
-    return AlertDialog(
-      title: Text('Revisar numerales · ${widget.standard.code}'),
-      content: SizedBox(
-        width: 720,
-        height: 520,
-        child: Column(
+    return Dialog(
+      child: SizedBox(
+        width: screenSize.width > 1200 ? 1100 : screenSize.width * 0.92,
+        height: screenSize.height * 0.82,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Revisar numerales · ${widget.standard.code}',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final pdfPanel = _buildPdfPanel(context);
+                    final clausesPanel = _buildClausesPanel(
+                      context,
+                      visibleClauses,
+                      includedCount,
+                    );
+                    if (constraints.maxWidth < 760) {
+                      return Column(
+                        children: [
+                          Expanded(child: pdfPanel),
+                          const SizedBox(height: 12),
+                          Expanded(child: clausesPanel),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 6, child: pdfPanel),
+                        const SizedBox(width: 14),
+                        Expanded(flex: 4, child: clausesPanel),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: _isSaving
+                        ? null
+                        : () => Navigator.pop(context, false),
+                    child: const Text('Cancelar'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _isSaving ? null : _saveSelection,
+                    child: _isSaving
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Text('Guardar selección'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPdfPanel(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'Selecciona directamente el encabezado que falta en el PDF.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: widget.pdfBytes.isEmpty
+                ? const Center(child: Text('No se pudo cargar el PDF.'))
+                : PdfViewer.data(
+                    Uint8List.fromList(widget.pdfBytes),
+                    sourceName: widget.standard.pdfFileName ?? 'norma.pdf',
+                    params: PdfViewerParams(
+                      textSelectionParams: PdfTextSelectionParams(
+                        onTextSelectionChange: _onPdfTextSelection,
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
           children: [
-            const Text(
-              'Marca los numerales que se usarán en las preguntas. Desmarca '
-              'los que sean entradas del índice o referencias que no quieras incluir.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Buscar numeral o texto',
-                prefixIcon: Icon(Icons.search_rounded),
-                border: OutlineInputBorder(),
+            Expanded(
+              child: Text(
+                _selectedPdfText.isEmpty
+                    ? 'Selecciona el texto del numeral en la página.'
+                    : 'Página ${_selectedPdfPage ?? '?'}: $_selectedPdfText',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Text('$includedCount de ${_clauses.length} incluidos'),
-                const Spacer(),
-                TextButton.icon(
-                  onPressed: _addClause,
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Agregar numeral omitido'),
-                ),
-              ],
-            ),
-            Expanded(
-              child: visibleClauses.isEmpty
-                  ? const Center(child: Text('No hay numerales que coincidan.'))
-                  : ListView.builder(
-                      itemCount: visibleClauses.length,
-                      itemBuilder: (context, index) {
-                        final clause = visibleClauses[index];
-                        return Card(
-                          color: clause.isIncluded
-                              ? Theme.of(context).colorScheme.primaryContainer
-                              : null,
-                          margin: const EdgeInsets.symmetric(vertical: 3),
-                          child: CheckboxListTile(
-                            value: clause.isIncluded,
-                            onChanged: (value) {
-                              setState(() {
-                                _clauses = _clauses
-                                    .map(
-                                      (entry) => entry.id == clause.id
-                                          ? entry.copyWithIncluded(
-                                              value ?? false,
-                                            )
-                                          : entry,
-                                    )
-                                    .toList(growable: false);
-                              });
-                            },
-                            title: Text('${clause.code} · ${clause.title}'),
-                            subtitle: Text(
-                              'Página PDF ${clause.page}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            secondary: Icon(
-                              clause.isIncluded
-                                  ? Icons.bookmark_rounded
-                                  : Icons.bookmark_border_rounded,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+            const SizedBox(width: 8),
+            FilledButton.tonalIcon(
+              onPressed: _selectedPdfText.isEmpty ? null : _addSelectedPdfText,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Agregar selección'),
             ),
           ],
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _isSaving ? null : () => Navigator.pop(context, false),
-          child: const Text('Cancelar'),
+      ],
+    );
+  }
+
+  Widget _buildClausesPanel(
+    BuildContext context,
+    List<IsoClauseReviewEntry> visibleClauses,
+    int includedCount,
+  ) {
+    return Column(
+      children: [
+        TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            labelText: 'Buscar numeral',
+            prefixIcon: Icon(Icons.search_rounded),
+            border: OutlineInputBorder(),
+          ),
         ),
-        FilledButton(
-          onPressed: _isSaving ? null : _saveSelection,
-          child: _isSaving
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Text('Guardar selección'),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text('$includedCount de ${_clauses.length} incluidos'),
+            ),
+            IconButton(
+              tooltip: 'Agregar numeral manualmente',
+              onPressed: _addClause,
+              icon: const Icon(Icons.add_rounded),
+            ),
+          ],
+        ),
+        Expanded(
+          child: visibleClauses.isEmpty
+              ? const Center(child: Text('No hay numerales que coincidan.'))
+              : ListView.builder(
+                  itemCount: visibleClauses.length,
+                  itemBuilder: (context, index) {
+                    final clause = visibleClauses[index];
+                    return Card(
+                      color: clause.isIncluded
+                          ? Theme.of(context).colorScheme.primaryContainer
+                          : null,
+                      margin: const EdgeInsets.symmetric(vertical: 3),
+                      child: CheckboxListTile(
+                        value: clause.isIncluded,
+                        onChanged: (value) {
+                          setState(() {
+                            _clauses = _clauses
+                                .map(
+                                  (entry) => entry.id == clause.id
+                                      ? entry.copyWithIncluded(value ?? false)
+                                      : entry,
+                                )
+                                .toList(growable: false);
+                          });
+                        },
+                        title: Text('${clause.code} · ${clause.title}'),
+                        subtitle: Text('Página PDF ${clause.page}'),
+                        secondary: Icon(
+                          clause.isIncluded
+                              ? Icons.bookmark_rounded
+                              : Icons.bookmark_border_rounded,
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       ],
     );
@@ -1001,7 +1170,15 @@ class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
 }
 
 class _ManualClauseDialog extends StatefulWidget {
-  const _ManualClauseDialog();
+  const _ManualClauseDialog({
+    this.initialCode,
+    this.initialTitle,
+    this.initialPage,
+  });
+
+  final String? initialCode;
+  final String? initialTitle;
+  final int? initialPage;
 
   @override
   State<_ManualClauseDialog> createState() => _ManualClauseDialogState();
@@ -1009,9 +1186,9 @@ class _ManualClauseDialog extends StatefulWidget {
 
 class _ManualClauseDialogState extends State<_ManualClauseDialog> {
   final _formKey = GlobalKey<FormState>();
-  final _code = TextEditingController();
-  final _title = TextEditingController();
-  final _page = TextEditingController(text: '1');
+  late final _code = TextEditingController(text: widget.initialCode);
+  late final _title = TextEditingController(text: widget.initialTitle);
+  late final _page = TextEditingController(text: '${widget.initialPage ?? 1}');
   final _content = TextEditingController();
 
   @override

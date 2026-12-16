@@ -84,3 +84,23 @@ test("PDF clause indexing ignores copyright lines and extracts named annexes", (
   assert.ok(clauses.some(({ code }) => code === "A.5"));
   assert.ok(clauses.some(({ code }) => /bibliograf/i.test(code)));
 });
+
+test("PDF clause indexing retains numbered headings on pages mentioning contents", () => {
+  const clauses = indexPdfClauses([
+    {
+      page: 25,
+      text: [
+        "8.2 Evaluación de riesgos de seguridad de la información",
+        "El contenido documentado debe mantenerse.",
+        "8.3 Tratamiento de riesgos de seguridad de la información",
+        "9 Evaluación del desempeño",
+        "10 Mejora",
+      ].join("\n"),
+    },
+  ]);
+
+  assert.deepEqual(
+    clauses.map(({ code }) => code),
+    ["8.2", "8.3", "9", "10"],
+  );
+});

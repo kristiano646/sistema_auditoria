@@ -187,6 +187,14 @@ class StandardsService {
     return IsoClauseDetail.fromJson(response['clause']);
   }
 
+  Future<List<int>> pdfBytes(String standardId) async {
+    final response = await _authService.apiClient.download(
+      'standards/$standardId/pdf',
+      headers: _authService.sessionHeaders,
+    );
+    return response.bodyBytes;
+  }
+
   Future<List<IsoClauseReviewEntry>> reviewClauses(String standardId) async {
     final response = await _authService.apiClient.request(
       'GET',

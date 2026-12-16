@@ -139,6 +139,9 @@ class _FakeStandardsService extends StandardsService {
   }
 
   @override
+  Future<List<int>> pdfBytes(String standardId) async => const [];
+
+  @override
   Future<void> saveClauseSelection(
     String standardId,
     List<String> includedClauseIds,

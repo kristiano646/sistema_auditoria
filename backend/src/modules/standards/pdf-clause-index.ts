@@ -55,14 +55,25 @@ function parseHeading(line: string): { code: string; title: string } | undefined
 }
 
 function isTableOfContentsPage(text: string): boolean {
-  const normalized = text.normalize("NFD").replace(/[\u0300-\u036f]/gu, "").toLowerCase();
-  if (/\b(indice|contenido|tabla de contenido)\b/u.test(normalized)) {
+  const normalize = (value: string) =>
+    value
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/gu, "")
+      .toLowerCase()
+      .replace(/[^a-z ]/gu, "")
+      .trim();
+  const lines = text.split(/\r?\n/u);
+  const firstLines = lines.slice(0, 6).map(normalize);
+  if (
+    firstLines.some((line) =>
+      /^(indice|contenido|tabla de contenido|table of contents)$/u.test(line),
+    )
+  ) {
     return true;
   }
-  const lines = text.split(/\r?\n/u);
   const dottedLines = lines.filter((line) => /\.{3,}|[. ]{8,}\d{1,4}\s*$/u.test(line));
   const numberedLines = lines.filter((line) => clauseHeading.test(line.trim()));
-  return dottedLines.length >= 3 || numberedLines.length >= 8;
+  return dottedLines.length >= 3 || (numberedLines.length >= 8 && lines.length <= 18);
 }
 
 export function indexPdfClauses(
@@ -93,6 +104,7 @@ export function indexPdfClauses(
 
   for (const page of pages) {
     if (isTableOfContentsPage(page.text)) {
+      saveCurrent();
       continue;
     }
     for (const rawLine of page.text.split(/\r?\n/u)) {
