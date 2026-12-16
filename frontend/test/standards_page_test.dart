@@ -28,10 +28,20 @@ void main() {
     await tester.tap(find.text('Revisar numerales'));
     await tester.pumpAndSettle();
 
+    final orderedCodes = tester
+        .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+        .map((tile) => (tile.title! as Text).data!.split(' · ').first)
+        .toList();
+    expect(orderedCodes.take(4), ['1.0', '2.1', '3.1', '10.1']);
     expect(find.text('A.5.1 · Políticas de seguridad'), findsOneWidget);
     expect(find.text('18 · © ISO/IEC 2022'), findsOneWidget);
 
-    await tester.tap(find.byType(CheckboxListTile).last);
+    await tester.tap(
+      find.ancestor(
+        of: find.text('18 · © ISO/IEC 2022'),
+        matching: find.byType(CheckboxListTile),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Guardar selección'));
     await tester.pumpAndSettle();
@@ -128,6 +138,38 @@ class _FakeStandardsService extends StandardsService {
         title: '© ISO/IEC 2022',
         page: 2,
         content: 'Todos los derechos reservados',
+        isIncluded: false,
+      ),
+      IsoClauseReviewEntry(
+        id: 'clause-10-1',
+        code: '10.1',
+        title: 'Numeral diez',
+        page: 3,
+        content: '',
+        isIncluded: false,
+      ),
+      IsoClauseReviewEntry(
+        id: 'clause-2-1',
+        code: '2.1',
+        title: 'Numeral dos',
+        page: 4,
+        content: '',
+        isIncluded: false,
+      ),
+      IsoClauseReviewEntry(
+        id: 'clause-1-0',
+        code: '1.0',
+        title: 'Numeral uno',
+        page: 5,
+        content: '',
+        isIncluded: false,
+      ),
+      IsoClauseReviewEntry(
+        id: 'clause-3-1',
+        code: '3.1',
+        title: 'Numeral tres',
+        page: 6,
+        content: '',
         isIncluded: false,
       ),
     ];

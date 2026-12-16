@@ -812,7 +812,9 @@ class _ClauseReviewDialog extends StatefulWidget {
 
 class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
   final _search = TextEditingController();
-  late List<IsoClauseReviewEntry> _clauses = widget.clauses;
+  final _pdfController = PdfViewerController();
+  late List<IsoClauseReviewEntry> _clauses = [...widget.clauses]
+    ..sort(_compareClauses);
   String _selectedPdfText = '';
   int? _selectedPdfPage;
   bool _isSaving = false;
@@ -898,11 +900,7 @@ class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
       );
       if (!mounted) return;
       setState(() {
-        _clauses = [..._clauses, clause]
-          ..sort((left, right) {
-            final pageOrder = left.page.compareTo(right.page);
-            return pageOrder == 0 ? left.code.compareTo(right.code) : pageOrder;
-          });
+        _clauses = [..._clauses, clause]..sort(_compareClauses);
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Numeral agregado e incluido.')),
@@ -1066,7 +1064,14 @@ class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
                 : PdfViewer.data(
                     Uint8List.fromList(widget.pdfBytes),
                     sourceName: widget.standard.pdfFileName ?? 'norma.pdf',
+                    controller: _pdfController,
                     params: PdfViewerParams(
+                      viewerOverlayBuilder: (context, size, handleLinkTap) => [
+                        PdfViewerScrollThumb(
+                          controller: _pdfController,
+                          orientation: ScrollbarOrientation.right,
+                        ),
+                      ],
                       textSelectionParams: PdfTextSelectionParams(
                         onTextSelectionChange: _onPdfTextSelection,
                       ),
@@ -1167,6 +1172,30 @@ class _ClauseReviewDialogState extends State<_ClauseReviewDialog> {
       ],
     );
   }
+}
+
+int _compareClauses(IsoClauseReviewEntry left, IsoClauseReviewEntry right) {
+  final leftParts = left.code.split('.');
+  final rightParts = right.code.split('.');
+  final commonLength = leftParts.length < rightParts.length
+      ? leftParts.length
+      : rightParts.length;
+
+  for (var index = 0; index < commonLength; index++) {
+    final leftPart = leftParts[index];
+    final rightPart = rightParts[index];
+    final leftNumber = int.tryParse(leftPart);
+    final rightNumber = int.tryParse(rightPart);
+    final comparison = leftNumber != null && rightNumber != null
+        ? leftNumber.compareTo(rightNumber)
+        : leftPart.toLowerCase().compareTo(rightPart.toLowerCase());
+    if (comparison != 0) return comparison;
+  }
+
+  final lengthComparison = leftParts.length.compareTo(rightParts.length);
+  return lengthComparison != 0
+      ? lengthComparison
+      : left.page.compareTo(right.page);
 }
 
 class _ManualClauseDialog extends StatefulWidget {
