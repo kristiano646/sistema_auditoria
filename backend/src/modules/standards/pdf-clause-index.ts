@@ -6,7 +6,10 @@ export interface ExtractedClause {
 }
 
 const clauseHeading =
-  /^((?:\d{1,2}(?:\.\d{1,2}){0,3}|[A-Z]\.\d{1,2}(?:\.\d{1,2}){0,2}))[\s.)-]+(\S.{1,398})$/u;
+  /^((?:\d{1,2}(?:\.\d{1,2}){0,4}|[A-Z](?:\.\d{1,2}){0,4}))[\s.)\-]+(\S.{1,398})$/u;
+
+const namedClauseHeading =
+  /^(?:(?:Anexo|Annex|Ap[eé]ndice|Appendix)\s+([A-Z](?:\.\d{1,2}){0,4})(?:\s*[\u2013\u2014\-:]?\s*(.*))?|(?:Bibliograf[ií]a|Bibliography|References|Normative references|Referencias normativas)\s*[:\-]?\s*(.*))$/iu;
 
 function normalizeHeadingTitle(title: string): string {
   return title
@@ -14,6 +17,41 @@ function normalizeHeadingTitle(title: string): string {
     .replace(/\s{2,}/gu, " ")
     .replace(/\s*\.{3,}\s*\d*\s*$/u, "")
     .trim();
+}
+
+function isExcludedHeading(code: string, title: string): boolean {
+  const normalized = `${code} ${title}`.normalize("NFD").replace(/[\u0300-\u036f]/gu, "").toLowerCase();
+  return (
+    /copyright|todos los derechos reservados|all rights reserved|^iso(?:\/iec)?\b/u.test(normalized) ||
+    /^[^a-z0-9]*(©|copyright)/iu.test(normalized) ||
+    /\b(iso\/iec)\b/u.test(normalized) ||
+    /\b(sistema de gestion)\b/u.test(normalized) && title.length < 20
+  );
+}
+
+function parseHeading(line: string): { code: string; title: string } | undefined {
+  const numbered = clauseHeading.exec(line);
+  if (numbered) {
+    const code = numbered[1];
+    const title = normalizeHeadingTitle(numbered[2] ?? "");
+    if (code && title && !isExcludedHeading(code, title)) {
+      return { code, title };
+    }
+  }
+
+  const named = namedClauseHeading.exec(line.trim());
+  if (named) {
+    const code = named[1] ?? line.match(/^(Bibliograf[ií]a|Bibliography|References|Normative references|Referencias normativas)/iu)?.[1] ?? "";
+    const title = normalizeHeadingTitle(named[2] ?? named[3] ?? "");
+    if (code) {
+      return {
+        code: code.length <= 4 ? code : normalizeHeadingTitle(code),
+        title: title || line.trim(),
+      };
+    }
+  }
+
+  return undefined;
 }
 
 function isTableOfContentsPage(text: string): boolean {
@@ -59,16 +97,14 @@ export function indexPdfClauses(
     }
     for (const rawLine of page.text.split(/\r?\n/u)) {
       const line = rawLine.trim();
-      const heading = clauseHeading.exec(line);
-      const code = heading?.[1];
-      const title = normalizeHeadingTitle(heading?.[2]?.trim() ?? "");
-      if (code && title) {
+      const heading = parseHeading(line);
+      if (heading) {
         saveCurrent();
         current = {
-          code,
-          title,
+          code: heading.code,
+          title: heading.title,
           page: page.page,
-          lines: [title],
+          lines: [heading.title],
         };
       } else if (current && line) {
         current.lines.push(line);

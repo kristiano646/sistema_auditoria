@@ -64,3 +64,23 @@ test("PDF clause indexing ignores table of contents entries", () => {
   assert.equal(clauses[0]?.page, 8);
   assert.equal(clauses[0]?.title, "Contexto de la organización");
 });
+
+test("PDF clause indexing ignores copyright lines and extracts named annexes", () => {
+  const clauses = indexPdfClauses([
+    {
+      page: 18,
+      text: [
+        "18 © ISO/IEC 2022 - Todos los derechos reservados",
+        "A.5 Controles específicos de seguridad",
+        "Anexo A Controles de seguridad",
+        "A.5.1 Políticas de seguridad",
+        "Bibliografía",
+      ].join("\n"),
+    },
+  ]);
+
+  assert.ok(!clauses.some(({ title }) => /derechos reservados/u.test(title)));
+  assert.ok(clauses.some(({ code }) => code === "A"));
+  assert.ok(clauses.some(({ code }) => code === "A.5"));
+  assert.ok(clauses.some(({ code }) => /bibliograf/i.test(code)));
+});

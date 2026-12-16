@@ -28,8 +28,19 @@ export async function extractPdfClauses(buffer: Buffer) {
       const lines: string[] = [];
       let lastY: number | undefined;
       let currentLine = "";
+      const items = textContent.items
+        .filter((item): item is typeof item & { str: string; transform: number[] } =>
+          "str" in item && typeof item.str === "string" && item.str.trim().length > 0,
+        )
+        .sort((left, right) => {
+          const yDifference =
+            (right.transform[5] ?? 0) - (left.transform[5] ?? 0);
+          return Math.abs(yDifference) > 2
+            ? yDifference
+            : (left.transform[4] ?? 0) - (right.transform[4] ?? 0);
+        });
 
-      for (const item of textContent.items) {
+      for (const item of items) {
         if (!("str" in item) || !item.str.trim()) {
           continue;
         }
